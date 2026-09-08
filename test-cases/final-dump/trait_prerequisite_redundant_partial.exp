@@ -10,6 +10,8 @@ AFTER EVERYTHING:
   public procs    : trait_prerequisite_redundant_partial.<0>
   constants       : 0:: VTableInfo {vtableSize = 8, vtableData = [FnPointerStructMember trait_prerequisite_redundant_partial.label#adapter<0>], vtableExternal = False, vtableIndex = 0, vtableSpec = wybe.int <: trait_prerequisite_redundant_partial.printable, vtableMod = ["trait_prerequisite_redundant_partial"], vtableConstraints = []}
                     1:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_prerequisite_redundant_partial.label_b#adapter<0>,FnPointerStructMember trait_prerequisite_redundant_partial.label_a#adapter<0>], vtableExternal = False, vtableIndex = 2, vtableSpec = trait_prerequisite_redundant_partial.box(Type0<:trait_prerequisite_redundant_partial.printable) <: trait_prerequisite_redundant_partial.tb, vtableMod = ["trait_prerequisite_redundant_partial"], vtableConstraints = [(Type0,trait_prerequisite_redundant_partial.printable),(Type0,trait_prerequisite_redundant_partial.printable)]}
+                    2:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_prerequisite_redundant_partial.label_a#adapter<0>,PointerStructMember trait_prerequisite_redundant_partial#constant#0], vtableExternal = False, vtableIndex = 3, vtableSpec = trait_prerequisite_redundant_partial.box(wybe.int) <: trait_prerequisite_redundant_partial.ta, vtableMod = ["trait_prerequisite_redundant_partial"], vtableConstraints = []}
+                    3:: VTableInfo {vtableSize = 32, vtableData = [FnPointerStructMember trait_prerequisite_redundant_partial.label_b#adapter<0>,FnPointerStructMember trait_prerequisite_redundant_partial.label_a#adapter<0>,PointerStructMember trait_prerequisite_redundant_partial#constant#0,PointerStructMember trait_prerequisite_redundant_partial#constant#0], vtableExternal = False, vtableIndex = 4, vtableSpec = trait_prerequisite_redundant_partial.box(wybe.int) <: trait_prerequisite_redundant_partial.tb, vtableMod = ["trait_prerequisite_redundant_partial"], vtableConstraints = []}
   imports         : use trait_prerequisite_redundant_partial.box
                     use trait_prerequisite_redundant_partial.printable
                     use trait_prerequisite_redundant_partial.ta
@@ -25,16 +27,12 @@ module top-level code > public {semipure} (0 calls)
   AliasPairs: []
   InterestingCallProperties: []
   MultiSpeczDepInfo: [(5,(wybe.string.print<0>,fromList [NonAliasedParamCond 0 []])),(6,(wybe.string.print<0>,fromList [NonAliasedParamCond 0 []]))]
-    foreign lpvm cast(vtable trait_prerequisite_redundant_partial.box(Type0<:trait_prerequisite_redundant_partial.printable) <: trait_prerequisite_redundant_partial.tb:opaque, ?#vtableviewbase##0:pointer) @trait_prerequisite_redundant_partial:nn:nn
-    foreign llvm add(~#vtableviewbase##0:pointer, 8:wybe.int, ?#vtableview##0:pointer) @trait_prerequisite_redundant_partial:nn:nn
-    foreign lpvm make_vtable(~#vtableview##0:opaque, 1:wybe.int, vtable wybe.int <: trait_prerequisite_redundant_partial.printable:opaque, ?#vtableruntime##0:opaque) @trait_prerequisite_redundant_partial:nn:nn
-    trait_prerequisite_redundant_partial.ta.label_a<0>(9:trait_prerequisite_redundant_partial.box(wybe.int), ?tmp#1##0:wybe.string, ~#vtableruntime##0:opaque)<{}; {}; {0}> #1 @trait_prerequisite_redundant_partial:nn:nn
+    trait_prerequisite_redundant_partial.ta.label_a<0>(9:trait_prerequisite_redundant_partial.box(wybe.int), ?tmp#1##0:wybe.string, vtable trait_prerequisite_redundant_partial.box(wybe.int) <: trait_prerequisite_redundant_partial.ta:opaque)<{}; {}; {0}> #1 @trait_prerequisite_redundant_partial:nn:nn
     wybe.string.print<0>[410bae77d3](~tmp#1##0:wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #5 @trait_prerequisite_redundant_partial:nn:nn
     foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#9##0:wybe.phantom) @trait_prerequisite_redundant_partial:nn:nn
     foreign c putchar(10:wybe.char, ~tmp#9##0:wybe.phantom, ?tmp#10##0:wybe.phantom) @trait_prerequisite_redundant_partial:nn:nn
     foreign lpvm store(~%tmp#10##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_prerequisite_redundant_partial:nn:nn
-    foreign lpvm make_vtable(vtable trait_prerequisite_redundant_partial.box(Type0<:trait_prerequisite_redundant_partial.printable) <: trait_prerequisite_redundant_partial.tb:opaque, 2:wybe.int, vtable wybe.int <: trait_prerequisite_redundant_partial.printable:opaque, vtable wybe.int <: trait_prerequisite_redundant_partial.printable:opaque, ?#vtableruntime##1:opaque) @trait_prerequisite_redundant_partial:nn:nn
-    trait_prerequisite_redundant_partial.tb.label_b<0>(9:trait_prerequisite_redundant_partial.box(wybe.int), ?tmp#2##0:wybe.string, ~#vtableruntime##1:opaque)<{}; {}; {0}> #3 @trait_prerequisite_redundant_partial:nn:nn
+    trait_prerequisite_redundant_partial.tb.label_b<0>(9:trait_prerequisite_redundant_partial.box(wybe.int), ?tmp#2##0:wybe.string, vtable trait_prerequisite_redundant_partial.box(wybe.int) <: trait_prerequisite_redundant_partial.tb:opaque)<{}; {}; {0}> #3 @trait_prerequisite_redundant_partial:nn:nn
     wybe.string.print<0>[410bae77d3](~tmp#2##0:wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #6 @trait_prerequisite_redundant_partial:nn:nn
     foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#12##0:wybe.phantom) @trait_prerequisite_redundant_partial:nn:nn
     foreign c putchar(10:wybe.char, ~tmp#12##0:wybe.phantom, ?tmp#13##0:wybe.phantom) @trait_prerequisite_redundant_partial:nn:nn
@@ -103,6 +101,8 @@ target triple   = ????
 
 @"trait_prerequisite_redundant_partial##vtable#0" = unnamed_addr constant {ptr} { ptr @"trait_prerequisite_redundant_partial#.label#adapter<0>" }, align 8
 @"trait_prerequisite_redundant_partial##vtable#2" = unnamed_addr constant {ptr, ptr} { ptr @"trait_prerequisite_redundant_partial#.label_b#adapter<0>", ptr @"trait_prerequisite_redundant_partial#.label_a#adapter<0>" }, align 8
+@"trait_prerequisite_redundant_partial##vtable#3" = unnamed_addr constant {ptr, ptr} { ptr @"trait_prerequisite_redundant_partial#.label_a#adapter<0>", ptr @"trait_prerequisite_redundant_partial##vtable#0" }, align 8
+@"trait_prerequisite_redundant_partial##vtable#4" = unnamed_addr constant {ptr, ptr, ptr, ptr} { ptr @"trait_prerequisite_redundant_partial#.label_b#adapter<0>", ptr @"trait_prerequisite_redundant_partial#.label_a#adapter<0>", ptr @"trait_prerequisite_redundant_partial##vtable#0", ptr @"trait_prerequisite_redundant_partial##vtable#0" }, align 8
 
 declare external fastcc i64 @"wybe#.int#.fmt<2>"(i64, i64, i8)
 declare external fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64)
@@ -110,23 +110,10 @@ declare external ccc void @putchar(i8)
 declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
 define external fastcc void @"trait_prerequisite_redundant_partial#.<0>"() {
-  %"#vtableviewbase##0" = ptrtoint ptr @"trait_prerequisite_redundant_partial##vtable#2" to i64
-  %"#vtableview##0" = add i64 %"#vtableviewbase##0", 8
-  %"#vtableruntime##0" = alloca i8, i64 16, align 8
-  %"tmp#14##0" = inttoptr i64 %"#vtableview##0" to ptr
-  call ccc void @llvm.memcpy.p0.p0.i64(ptr %"#vtableruntime##0", ptr %"tmp#14##0", i64 8, i1 0)
-  %"tmp#15##0" = getelementptr inbounds ptr, ptr %"#vtableruntime##0", i64 1
-  store ptr @"trait_prerequisite_redundant_partial##vtable#0", ptr %"tmp#15##0"
-  %"tmp#1##0" = call fastcc i64 @"trait_prerequisite_redundant_partial#.ta#.label_a<0>"(i64 9, ptr %"#vtableruntime##0")
+  %"tmp#1##0" = tail call fastcc i64 @"trait_prerequisite_redundant_partial#.ta#.label_a<0>"(i64 9, ptr @"trait_prerequisite_redundant_partial##vtable#3")
   tail call fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64 %"tmp#1##0")
   call ccc void @putchar(i8 10)
-  %"#vtableruntime##1" = alloca i8, i64 32, align 8
-  call ccc void @llvm.memcpy.p0.p0.i64(ptr %"#vtableruntime##1", ptr @"trait_prerequisite_redundant_partial##vtable#2", i64 16, i1 0)
-  %"tmp#16##0" = getelementptr inbounds ptr, ptr %"#vtableruntime##1", i64 2
-  store ptr @"trait_prerequisite_redundant_partial##vtable#0", ptr %"tmp#16##0"
-  %"tmp#17##0" = getelementptr inbounds ptr, ptr %"#vtableruntime##1", i64 3
-  store ptr @"trait_prerequisite_redundant_partial##vtable#0", ptr %"tmp#17##0"
-  %"tmp#2##0" = call fastcc i64 @"trait_prerequisite_redundant_partial#.tb#.label_b<0>"(i64 9, ptr %"#vtableruntime##1")
+  %"tmp#2##0" = tail call fastcc i64 @"trait_prerequisite_redundant_partial#.tb#.label_b<0>"(i64 9, ptr @"trait_prerequisite_redundant_partial##vtable#4")
   tail call fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64 %"tmp#2##0")
   call ccc void @putchar(i8 10)
   ret void

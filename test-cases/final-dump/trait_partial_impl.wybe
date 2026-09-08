@@ -20,5 +20,12 @@ impl hashmap(K<:hash,V) <: mapping(K,V)
 
 def key_hash(x:hashmap(K<:hash,V), key:K): int = hash.hash(key)
 
+def generic_key_hash(x:hashmap(K<:hash,V), key:K): int =
+    mapping.key_hash(x, key)
+
 ?m:hashmap(int,float) = hashmap(42, 3.14)
 !println(mapping.key_hash(m, 42))
+!println(mapping.key_hash(m, 43))
+
+?m2:hashmap(int,string) = hashmap(7, "seven")
+!println(mapping.key_hash(m2, 7))

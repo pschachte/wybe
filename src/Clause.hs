@@ -532,36 +532,207 @@ compileImplVTableArg requested = do
                     ++ show ambiguousReq ++ ": " ++ show candidates
     thisMod <- lift getModuleSpec
     let definingMod = fromMaybe thisMod $ traitImplMod impl
-    vtables <- lift $ getModule modVTables `inModule` definingMod
-    let entry = trustFromJust
-            ("compileImplVTableArg vtable for " ++ show declared) $
-            Map.lookup declared vtables
-    (prefixPrims, template, methodCount, constraints) <- case entry of
-        VTableStandalone _ structID -> do
-            info <- lift $ trustFromJustM
-                ("compileImplVTableArg metadata for " ++ show declared) $
-                lookupConstInfo structID
-            let (methods, bounds) = case info of
-                    VTableInfo{vtableData=m, vtableConstraints=b} -> (m, b)
-                    _ -> shouldnt $ "non-vtable metadata for " ++ show declared
-            return ([], ArgGlobal (GlobalVTable declared) (Representation CPointer),
-                     length methods, bounds)
-        VTableEmbedded host offsetSlots -> do
-            (count, bounds) <- lift $ vtableLayoutInfo declared
-            (prims, tmpl) <- embedVTablePointer host offsetSlots
-            return (prims, tmpl, count, bounds)
+        concrete = trustFromJust
+            ("specialising concrete vtable " ++ show declared ++ " for "
+                ++ show (implType requested)) $
+            specialiseTraitImpl declared $ implType requested
+    (entry, methods, components, constraints) <- lift $
+        vtableTemplateInfo declared definingMod
     let requiredConstraints = traitImplConstraintsFor
             constraints declared requested
-    if List.null requiredConstraints then return (prefixPrims, template) else do
+        ground = Set.null $ typeVarSet (implType concrete)
+            `Set.union` typeVarSet (implTrait concrete)
+    if List.null requiredConstraints then case entry of
+        VTableStandalone _ _ ->
+            return ([], ArgGlobal (GlobalVTable declared)
+                (Representation CPointer))
+        VTableEmbedded host offsetSlots -> embedVTablePointer host offsetSlots
+    else if ground then do
+        _ <- lift $ ensureConcreteVTable concrete declared methods
+            components constraints
+        return ([], ArgGlobal (GlobalVTable concrete) (Representation CPointer))
+    else do
+        (prefixPrims, template) <- case entry of
+            VTableStandalone _ _ -> return
+                ([], ArgGlobal (GlobalVTable declared) (Representation CPointer))
+            VTableEmbedded host offsetSlots -> embedVTablePointer host offsetSlots
         compiledConstraints <- mapM compileRequirementVTable requiredConstraints
         resultName <- nextVar $ vtableNamePrefix ++ "runtime"
         let resultOut = ArgVar resultName (Representation CPointer)
                 FlowOut VTable False
             resultIn = resultOut { argVarFlow = FlowIn }
             prim = PrimForeign "lpvm" "make_vtable" [] $
-                [template, ArgInt (fromIntegral methodCount) intType]
+                [template, ArgInt (fromIntegral $ length methods) intType]
                 ++ (snd <$> compiledConstraints) ++ [resultOut]
         return (prefixPrims ++ concatMap fst compiledConstraints ++ [prim], resultIn)
+
+
+-- |Return the method template, component layout and constraint layout for a
+-- trait implementation declaration. Embedded implementations borrow a slice
+-- of their host's method table but retain their own constraint layout.
+vtableTemplateInfo :: TraitImplSpec -> ModSpec
+                   -> Compiler (VTableEntry, [ConstValue], [VTableComponent],
+                                [TypeVarBound])
+vtableTemplateInfo declared definingMod = do
+    vtables <- getModule modVTables `inModule` definingMod
+    let entry = trustFromJust
+            ("vtableTemplateInfo vtable for " ++ show declared) $
+            Map.lookup declared vtables
+    case entry of
+        VTableStandalone _ structID -> do
+            info <- trustFromJustM
+                ("vtableTemplateInfo metadata for " ++ show declared) $
+                lookupConstInfo structID
+            case info of
+                VTableInfo{vtableData=values, vtableComponents=components,
+                           vtableConstraints=constraints} -> do
+                    let methodCount = sum $ vtableComponentMethods <$> components
+                    return (entry, List.take methodCount values, components,
+                            constraints)
+                _ -> shouldnt $ "non-vtable metadata for " ++ show declared
+        VTableEmbedded host offsetSlots -> do
+            hostTables <- getModule modVTables `inModule` definingMod
+            hostID <- case Map.lookup host hostTables of
+                Just (VTableStandalone _ structID) -> return structID
+                _ -> shouldnt $ "embedded vtable host is not standalone: "
+                    ++ show host
+            hostInfo <- trustFromJustM
+                ("vtableTemplateInfo host metadata for " ++ show host) $
+                lookupConstInfo hostID
+            (methodCount, constraints) <- vtableLayoutInfo declared
+            case hostInfo of
+                VTableInfo{vtableData=values, vtableComponents=components} -> do
+                    let end = offsetSlots + methodCount
+                        selected =
+                            [ component {
+                                vtableComponentOffset =
+                                    vtableComponentOffset component - offsetSlots }
+                            | component <- components
+                            , vtableComponentOffset component >= offsetSlots
+                            , vtableComponentOffset component < end
+                            ]
+                    return (entry,
+                            List.take methodCount $ List.drop offsetSlots values,
+                            selected, constraints)
+                _ -> shouldnt $ "non-vtable metadata for host " ++ show host
+
+
+-- |Materialise and cache a complete, ground vtable in the module using it.
+-- Its method slots come from the selected declaration's template and its
+-- constraint slots are pointers to recursively materialised constant tables.
+ensureConcreteVTable :: TraitImplSpec -> TraitImplSpec
+                     -> [ConstValue] -> [VTableComponent] -> [TypeVarBound]
+                     -> Compiler StructID
+ensureConcreteVTable concrete declared methods components constraints = do
+    existing <- getModule $ Map.lookup concrete . modVTables
+    case existing of
+        Just (VTableStandalone _ structID) -> return structID
+        Just VTableEmbedded{} ->
+            shouldnt $ "concrete vtable unexpectedly embedded: " ++ show concrete
+        Nothing -> do
+            let required = traitImplConstraintsFor constraints declared concrete
+            constraintIDs <- mapM ensureGroundVTable required
+            thisMod <- getModuleSpec
+            index <- freshLocalVTableIndex thisMod
+            let specialiseComponent component = component {
+                    vtableComponentSpec = fromMaybe
+                        (vtableComponentSpec component) $
+                        specialiseTraitImpl (vtableComponentSpec component)
+                            (implType concrete) }
+                values = methods ++ (PointerStructMember <$> constraintIDs)
+                info = VTableInfo
+                    (wordSizeBytes * length values) values False index concrete
+                    thisMod (specialiseComponent <$> components) []
+            structID <- recordConstStruct info Nothing
+            updateModule $ \mod -> mod { modVTables = Map.insert concrete
+                (VTableStandalone index structID) $ modVTables mod }
+            return structID
+  where
+    -- All constraints of a ground implementation should themselves be ground;
+    -- resolving them here also handles ordinary and imported prerequisites.
+    ensureGroundVTable requirement = do
+        known <- getModuleImplementationField modKnownTraitImpls
+        let (constraintDecl, constraintImpl) = case resolveTraitImpl requirement known of
+                TraitImplResolved spec owner -> (spec, owner)
+                TraitImplNotFound -> shouldnt $
+                    "ensureConcreteVTable: no implementation for "
+                        ++ show requirement
+                TraitImplAmbiguous req candidates -> shouldnt $
+                    "ensureConcreteVTable: ambiguous implementation for "
+                        ++ show req ++ ": " ++ show candidates
+        current <- getModuleSpec
+        let ownerMod = fromMaybe current $ traitImplMod constraintImpl
+            specialised = trustFromJust
+                ("specialising constraint vtable " ++ show constraintDecl) $
+                specialiseTraitImpl constraintDecl $ implType requirement
+        unless (Set.null $ typeVarSet (implType specialised)
+                `Set.union` typeVarSet (implTrait specialised)) $
+            shouldnt $ "non-ground constraint of concrete vtable: "
+                ++ show specialised
+        (constraintEntry, constraintMethods, constraintComponents,
+            constraintBounds) <- vtableTemplateInfo constraintDecl ownerMod
+        let nested = traitImplConstraintsFor constraintBounds constraintDecl specialised
+        if List.null nested
+            then ensureStandaloneVTable constraintDecl ownerMod constraintEntry
+                    constraintMethods constraintComponents
+            else ensureConcreteVTable specialised constraintDecl
+                    constraintMethods constraintComponents constraintBounds
+
+
+-- |Ensure an unconstrained dependency has an addressable standalone entry in
+-- the current module. Local standalone tables are reused, imported tables get
+-- an external declaration, and embedded tables are copied into a small local
+-- standalone constant when their address is needed in a constant initializer.
+ensureStandaloneVTable :: TraitImplSpec -> ModSpec -> VTableEntry
+                       -> [ConstValue] -> [VTableComponent] -> Compiler StructID
+ensureStandaloneVTable declared definingMod entry methods components = do
+    thisMod <- getModuleSpec
+    current <- getModule $ Map.lookup declared . modVTables
+    case current of
+        Just (VTableStandalone _ structID) -> return structID
+        _ | definingMod == thisMod -> case entry of
+                VTableStandalone _ structID -> return structID
+                VTableEmbedded{} -> makeLocalCopy thisMod
+          | otherwise -> case entry of
+                VTableStandalone index sourceID -> do
+                    source <- trustFromJustM
+                        ("external vtable metadata for " ++ show declared) $
+                        lookupConstInfo sourceID
+                    external <- case source of
+                        table@VTableInfo{} -> return table { vtableExternal = True }
+                        _ -> shouldnt $ "external dependency is not a vtable: "
+                            ++ show declared
+                    structID <- recordConstStruct external Nothing
+                    updateModule $ \mod -> mod { modVTables = Map.insert declared
+                        (VTableStandalone index structID) $ modVTables mod }
+                    return structID
+                VTableEmbedded{} -> makeLocalCopy thisMod
+  where
+    makeLocalCopy thisMod = do
+        index <- freshLocalVTableIndex thisMod
+        let info = VTableInfo (wordSizeBytes * length methods) methods False
+                index declared thisMod components []
+        structID <- recordConstStruct info Nothing
+        updateModule $ \mod -> mod { modVTables = Map.insert declared
+            (VTableStandalone index structID) $ modVTables mod }
+        return structID
+
+
+freshLocalVTableIndex :: ModSpec -> Compiler Int
+freshLocalVTableIndex thisMod = do
+    entries <- getModule $ Map.elems . modVTables
+    indices <- catMaybes <$> forM entries vtableIndexFor
+    return $ case indices of
+        [] -> 0
+        _ -> maximum indices + 1
+  where
+    vtableIndexFor VTableEmbedded{} = return Nothing
+    vtableIndexFor (VTableStandalone _ structID) = do
+        id <- lookupConstInfo structID
+        case id of
+            Just VTableInfo{vtableMod=owner, vtableIndex=index}
+                | owner == thisMod -> return $ Just index
+            _ -> return Nothing
 
 
 compileFlowArg :: FlowDirection -> Exp -> OptPos -> ClauseComp [PrimArg]
@@ -736,11 +907,14 @@ compileExternalVTables thisMod = do
             Set.empty
         collectVTable (ArgGlobal (GlobalVTable ispec) _) = modify $ Set.insert ispec
         collectVTable _ = return ()
+    currentVTables <- getModule modVTables
     traitImpls <- Map.map traitImplMod <$> getModuleImplementationField modKnownTraitImpls
-    let addReferenced impls ispec = case Map.lookup ispec traitImpls of
-            Nothing -> shouldnt $ "unknown referenced vtable " ++ show ispec
-            Just Nothing -> impls
-            Just (Just mod) -> Map.insert ispec mod impls
+    let addReferenced impls ispec
+            | Map.member ispec currentVTables = impls
+            | otherwise = case Map.lookup ispec traitImpls of
+                Nothing -> shouldnt $ "unknown referenced vtable " ++ show ispec
+                Just Nothing -> impls
+                Just (Just mod) -> Map.insert ispec mod impls
         externalImpls = Set.foldl' addReferenced Map.empty referenced
     mapM_ (uncurry importVTable) $ Map.toList externalImpls
     reexitModule
