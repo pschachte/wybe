@@ -2030,6 +2030,17 @@ abstract print(x:_) use !io default {
 }
 ```
 
+The copies of a default can be given an `inline` or `noinline` modifier, between
+the declaration and the `default` keyword, on the same line as the end of the
+declaration:
+
+```
+abstract {test} longer(x:_, y:int) {inline} default { length(x) > y }
+```
+
+Other modifiers, such as `test`, are part of the declaration that every
+implementation shares, so they can only follow the `abstract` keyword.
+
 The existing dog type provides its own implementation, which overrides the
 default:
 

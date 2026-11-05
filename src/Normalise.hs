@@ -145,7 +145,7 @@ normaliseItem (ForeignProcDecl vis lang mods mbAlias proto@(ProcProto name param
     params' = params
         ++ [Param outputVariableName resulttype ParamOut Ordinary `maybePlace` pos | resulttype /= AnyType]
 normaliseItem (AbstractProcDecl mods proto@(ProcProto name params resources)
-                                  resulttype defaultBody pos) = do
+                                  resulttype defaultInlining defaultBody pos) = do
     when (mods{modifierImpurity=Pure, modifierDetism=Det} /= defaultProcModifiers)
         $ errmsg pos
         $ "Abstract procedure declaration of " ++ name
@@ -156,7 +156,7 @@ normaliseItem (AbstractProcDecl mods proto@(ProcProto name params resources)
                 $ "Abstract procedure declaration parameters must be typed, but " ++ name ++ " is untyped."
         ) . unPlace) params
     addAbstractProc 0 (AbstractProcDecl mods proto{procProtoParams=params'}
-                                        resulttype defaultBody pos)
+                                        resulttype defaultInlining defaultBody pos)
 
   where
     params' = params
@@ -386,7 +386,7 @@ declareImplDefaults ispec@(TraitImplSpec trait _) implDecl = do
                 generated = ProcDef name proto (ProcDefSrc [])
                     (traitImplPos implDecl) 0 0
                     Map.empty Public Nothing
-                    (procDetism abstractDef) (procInlining abstractDef)
+                    (procDetism abstractDef) (absProcDefaultInlining info)
                     (procImpurity abstractDef)
                     (InstantiatedDefaultProc ispec traitMod)
                     (initSuperprocSpec Public) Map.empty [] 0 Set.empty

@@ -1,0 +1,32 @@
+# Verify implementation modifiers before 'default' apply to the instantiated
+# default bodies, while signature modifiers stay immediately after 'abstract'.
+
+type scored trait {
+    # Small enough to be inlined automatically, unless told otherwise.
+    abstract never_inlined(x:_):int {noinline} default = 1
+
+    # Contains a branch, so only inlined if asked for.
+    abstract always_inlined(x:_, y:int):int {inline} default =
+        if { y > 0 :: y | else :: 0 }
+
+    # Resources come before the modifiers.
+    abstract report(x:_) use !io {inline} default {
+        !println(42)
+    }
+
+    # Signature and implementation modifiers can be combined, and the
+    # modifiers can be separated from 'default' by a newline.
+    abstract {test} positive(x:_, y:int) {inline}
+    default {
+        y > 0
+    }
+}
+
+impl int <: scored
+
+!println(never_inlined(0))
+!println(always_inlined(0, 41))
+!report(0)
+if { positive(0, 1) :: !println("positive")
+   | else :: !println("not positive")
+}

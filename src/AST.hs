@@ -233,7 +233,7 @@ data Item
      | ProcDecl Visibility ProcModifiers ProcProto [Placed Stmt] OptPos
      | ForeignProcDecl Visibility Ident ProcModifiers (Maybe Ident) ProcProto TypeSpec OptPos
      | AbstractProcDecl ProcModifiers ProcProto TypeSpec
-                        (Maybe [Placed Stmt]) OptPos
+                        Inlining (Maybe [Placed Stmt]) OptPos
      | StmtDecl Stmt OptPos
      | TraitImpl (Maybe TypeSpec) [TraitSpec] OptPos
      | PragmaDecl Pragma
@@ -1404,12 +1404,12 @@ addProc _ item =
 
 -- |Add the specified abstract proc definition to the current module.
 addAbstractProc :: Int -> Item -> Compiler ()
-addAbstractProc tmpCtr (AbstractProcDecl mods proto _ defaultBody pos) = do
+addAbstractProc tmpCtr (AbstractProcDecl mods proto _ defaultInlining defaultBody pos) = do
     let name = procProtoName proto
     let ProcModifiers detism inlining impurity variant _ = mods
     abstractProcIndex <- getModule modAbstractProcCount
     updateModule (\mod -> mod { modAbstractProcCount = abstractProcIndex + 1 })
-    let abstractInfo = AbstractProcInfo abstractProcIndex defaultBody tmpCtr Nothing
+    let abstractInfo = AbstractProcInfo abstractProcIndex defaultBody defaultInlining tmpCtr Nothing
     let procDef = ProcDef name proto (ProcDefSrc []) pos tmpCtr 0 Map.empty
                   Public (Just abstractInfo) detism inlining impurity variant (initSuperprocSpec Public)
                   Map.empty [] 0 Set.empty
@@ -2431,6 +2431,7 @@ data ProcDef = ProcDef {
 data AbstractProcInfo = AbstractProcInfo {
     absProcIndex :: Int,
     absProcDefault :: Maybe [Placed Stmt],
+    absProcDefaultInlining :: Inlining, -- ^Inlining of copies of the default
     absProcDefaultTmpCount :: Int,
     absProcSourceSig :: Maybe (ProcProto, Determinism)
                                 -- ^Signature before Unbranch made tests Det
@@ -5366,13 +5367,16 @@ instance Show Item where
     ++ show proto
     ++ showTypeSuffix retType Nothing
     ++ showOptPos pos
-  show (AbstractProcDecl modifiers proto retType defaultBody pos) =
+  show (AbstractProcDecl modifiers proto retType defaultInlining defaultBody pos) =
     "abstract "
     ++ showProcModifiers' modifiers
     ++ show proto
     ++ showTypeSuffix retType Nothing
     ++ showOptPos pos
-    ++ maybe "" ((" default {" ++) . (++ "\n  }") . showBody 4) defaultBody
+    ++ maybe "" (((" " ++ defaultMods ++ "default {") ++) . (++ "\n  }") . showBody 4)
+             defaultBody
+    where defaultMods = showProcModifiers'
+                            defaultProcModifiers{modifierInline=defaultInlining}
   show (StmtDecl stmt pos) =
     showStmt 4 stmt ++ showOptPos pos
   show (TraitImpl typ traits pos) =

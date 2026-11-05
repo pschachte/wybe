@@ -1,0 +1,4 @@
+Error detected during type checking of module(s) trait_error_default_modifier_newline
+final-dump/trait_error_default_modifier_newline.wybe:4:1: Abstract procedure score defined in a non-trait module
+final-dump/trait_error_default_modifier_newline.wybe:5:2: `inline` unknown in module top-level code
+final-dump/trait_error_default_modifier_newline.wybe:6:1: `default` unknown in module top-level code

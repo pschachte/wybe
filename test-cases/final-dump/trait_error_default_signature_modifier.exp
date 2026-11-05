@@ -1,0 +1,2 @@
+Error detected during loading module: trait_error_default_signature_modifier
+final-dump/trait_error_default_signature_modifier.wybe:4:27: Syntax error: Only inlining can be specified for a default implementation. Put other modifiers immediately after 'abstract'.

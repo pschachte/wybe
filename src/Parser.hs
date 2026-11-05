@@ -106,8 +106,8 @@ abstractProcOrFuncItem = do
     mods <- modifierList >>= parseWith (processProcModifiers keypos "abstract procedure or function declaration")
     (proto, returnType) <- limitedTerm prototypePrecedence >>= parseWith termToPrototype
     ress <- if returnType == AnyType then useResourceFlowSpecs else return []
-    hasDefault <- optionMaybe $ try $ optional separator *> ident "default"
-    defaultBody <- case hasDefault of
+    defaultInlining <- abstractDefaultHeader
+    defaultBody <- case defaultInlining of
         Nothing -> return Nothing
         Just _
             | returnType == AnyType ->
@@ -118,7 +118,36 @@ abstractProcOrFuncItem = do
                     [result, varSet outputVariableName `maybePlace` Just keypos])
                     (Just keypos)]
     return $ AbstractProcDecl mods proto { procProtoResources = ress }
-        returnType defaultBody $ Just keypos
+        returnType (fromMaybe MayInline defaultInlining) defaultBody $ Just keypos
+
+
+-- | Parse what introduces the default body of an abstract procedure, if there
+-- is one, returning the inlining the body's implementation modifiers specify.
+-- The modifiers must start on the same line as the end of the prototype:  a
+-- brace after a separator begins a new top-level statement.  A brace in that
+-- position cannot otherwise follow a prototype, so it commits us to 'default'.
+abstractDefaultHeader :: Parser (Maybe Inlining)
+abstractDefaultHeader =
+    Just <$> (do
+        pos <- tokenPosition <$> lookAhead (leftBracket Brace)
+        inlining <- modifierList >>= parseWith (defaultBodyInlining pos)
+        optional separator *> ident "default" <?> "'default' after modifiers"
+        return inlining)
+    <|> (Just MayInline <$ try (optional separator *> ident "default"))
+    <|> return Nothing
+
+
+-- | Extract the inlining from the modifiers of the default body of an abstract
+-- procedure.  The other modifiers belong to the signature, which the default
+-- body shares with every implementation, so they cannot be specified here.
+defaultBodyInlining :: SourcePos -> [String] -> Either (SourcePos,String) Inlining
+defaultBodyInlining pos names = do
+    mods <- processProcModifiers pos "default implementation" names
+    if mods{modifierInline=MayInline} == defaultProcModifiers
+        then return $ modifierInline mods
+        else syntaxError pos $
+            "Only inlining can be specified for a default implementation. "
+            ++ "Put other modifiers immediately after 'abstract'."
 
 
 -- | Parse a trait 'impl' item

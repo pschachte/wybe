@@ -15,8 +15,8 @@ type shape trait {
         !println("shape")
     }
 
-    # A test
-    abstract {test} large(x:_, y:int) default {
+    # Inlining requested for a body that wouldn't otherwise be inlined
+    abstract {test} large(x:_, y:int) {inline} default {
         size(x) > y
     }
 
