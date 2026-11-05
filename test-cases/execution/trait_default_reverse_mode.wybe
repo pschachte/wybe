@@ -1,0 +1,40 @@
+# Verify an abstract function's default body can be reversible, using the same
+# `?var where ...` form as a function definition.  Each mode has its own default,
+# and an implementation can override one of them, whatever it calls its result.
+
+type summable trait {
+    abstract (x:_ ++ y:_):_ default = foreign llvm add(x, y)
+    abstract (?x:_ ++ y:_):_ default = ?z where { ?x = foreign llvm sub(z, y) }
+    abstract (x:_ ++ ?y:_):_ default = ?z where { ?y = foreign llvm sub(z, x) }
+
+    abstract neg(x:_):_ default = foreign llvm sub(foreign llvm sub(x, x), x)
+    abstract neg(?x:_):_ default = ?y where { ?x = neg(y) }
+
+    abstract half(?x:_):_ default = ?y where { ?x = y }
+}
+
+impl int <: summable
+
+impl char <: summable
+
+def half(?x:char):char = ?twice where { ?x = foreign lpvm cast(foreign llvm lshr(foreign lpvm cast(twice):int, 1)) }
+
+def {noinline} generic_back(y:T<:summable, z:T, ?x:T) { ?x ++ y = z }
+
+!println(1 ++ 2)
+?a ++ 2 = 10
+!println(a)
+5 ++ ?b = 12
+!println(b)
+
+!println(neg(3))
+neg(?c) = 4
+!println(c)
+
+generic_back(1, 10, ?d)
+!println(d)
+
+half(?e) = 6
+!println(e)
+half(?f) = 'b'
+!println(f)

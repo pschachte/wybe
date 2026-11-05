@@ -107,18 +107,35 @@ abstractProcOrFuncItem = do
     (proto, returnType) <- limitedTerm prototypePrecedence >>= parseWith termToPrototype
     ress <- if returnType == AnyType then useResourceFlowSpecs else return []
     defaultInlining <- abstractDefaultHeader
-    defaultBody <- case defaultInlining of
-        Nothing -> return Nothing
+    (proto', returnType', defaultBody) <- case defaultInlining of
+        Nothing -> return (proto, returnType, Nothing)
         Just _
-            | returnType == AnyType ->
-                Just <$> (embracedTerm >>= parseWith termToBody)
-            | otherwise -> do
-                result <- symbol "=" *> expr
-                return $ Just [maybePlace (ForeignCall "llvm" "move" []
-                    [result, varSet outputVariableName `maybePlace` Just keypos])
-                    (Just keypos)]
-    return $ AbstractProcDecl mods proto { procProtoResources = ress }
-        returnType (fromMaybe MayInline defaultInlining) defaultBody $ Just keypos
+            | returnType == AnyType -> do
+                body <- embracedTerm >>= parseWith termToBody
+                return (proto, returnType, Just body)
+            | otherwise ->
+                abstractFuncDefault keypos proto returnType <$> (symbol "=" *> expr)
+    return $ AbstractProcDecl mods proto' { procProtoResources = ress }
+        returnType' (fromMaybe MayInline defaultInlining) defaultBody $ Just keypos
+
+
+-- | Convert the result expression of an abstract function's default into a
+-- procedure body, returning the updated prototype and return type as well.
+-- As for a function definition, a result of the form `?var where ...` specifies
+-- reverse mode:  the result is an input named var, and the body computes the
+-- function's output parameters from it.
+abstractFuncDefault :: SourcePos -> ProcProto -> TypeSpec -> Placed Exp
+                    -> (ProcProto, TypeSpec, Maybe [Placed Stmt])
+abstractFuncDefault _ proto returnType
+        (Placed (Where body (Placed (Var var ParamOut rflow) _)) pos) =
+    (proto { procProtoParams = procProtoParams proto
+                ++ [Placed (Param var returnType ParamIn rflow) pos] },
+     AnyType, Just body)
+abstractFuncDefault keypos proto returnType result =
+    (proto, returnType,
+     Just [maybePlace (ForeignCall "llvm" "move" []
+            [result, varSet outputVariableName `maybePlace` Just keypos])
+            (Just keypos)])
 
 
 -- | Parse what introduces the default body of an abstract procedure, if there
