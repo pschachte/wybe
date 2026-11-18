@@ -1,0 +1,34 @@
+# A prerequisite implementation is embedded in its subtrait implementation's
+# vtable even if its implementing type has different bounds.  It needs none of
+# the host's constraint slots, so it uses the host's constant directly.
+
+type shown trait {
+    abstract shown(x:_): string
+}
+
+type ta trait {
+    abstract label_a(x:_): string
+}
+
+type tb trait <: ta {
+    abstract label_b(x:_): string
+}
+
+type box(T) {
+    pub box(value:T)
+}
+
+impl int <: shown
+def shown(x:int): string = "$x"
+
+impl box(T) <: ta
+def label_a(x:box(T)): string = "box"
+
+impl box(T<:shown) <: tb
+def label_b(x:box(T<:shown)): string = shown.shown(x^value)
+
+def calls_ta(x:T<:ta): string = ta.label_a(x)
+def calls_tb(x:T<:tb): string = tb.label_b(x) ,, " " ,, calls_ta(x)
+
+!println(calls_tb(box(7)))
+!println(calls_ta(box(3.5)))

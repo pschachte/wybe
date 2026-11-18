@@ -1,0 +1,21 @@
+# A module can use implementations that are embedded in the vtables of an
+# imported module, and concrete ones whose constraints that module filled.
+
+use trait_embedded_imported_support.impls
+
+type name {
+    pub name
+}
+
+impl name <: shown
+def shown(x:name): string = "name"
+
+def {noinline} boxed_tb(x:T<:shown): string = calls_tb(box(x))
+
+!println(calls_ta(box(3.5)))
+!println(calls_tb(box(name)))
+!println(boxed_tb(1))
+!println(calls_tc(box(name)))
+!println(calls_ta(crate(name)))
+!println(calls_tb(crate(3.5)))
+!println(calls_tc(crate(1)))

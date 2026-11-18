@@ -1064,13 +1064,20 @@ writeLPVMCall "make_vtable" _ args pos = do
                 let nonvolatile = ArgInt 0 $ Representation $ Bits 1
                     copyBytes = intConst (fromIntegral $ methodSlots * wordSizeBytes)
                 writeCCall copyfn [] [table, template, copyBytes, nonvolatile] Nothing
-            forM_ (zip [methodSlots..] constraintVTables) $ \(index, constraint) -> do
+            -- A null constraint marks a slot that is never read
+            let constraintSlots =
+                    [ slot | slot@(_, constraint) <- zip [methodSlots..] constraintVTables
+                           , not $ isNull constraint ]
+            forM_ constraintSlots $ \(index, constraint) -> do
                 destination <- getElementPtr True (llvmTypeRep CPointer)
                     (Just table) [ArgInt (fromIntegral index) intType]
                 llvmStore destination constraint
         (ins, outs) ->
             shouldnt $ "lpvm make_vtable with inputs " ++ show ins
                 ++ " and outputs " ++ show outs
+  where
+    isNull (ArgInt 0 _) = True
+    isNull _ = False
 writeLPVMCall "access" _ args pos = do
     releaseDeferredCall
     args' <- partitionArgs "lpvm access instruction" args

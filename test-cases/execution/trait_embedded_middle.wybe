@@ -1,0 +1,44 @@
+# A table built for a prerequisite implementation embedded before the end of its
+# host's methods keeps the host's layout, where its adapters find constraints.
+
+type shown trait {
+    abstract shown(x:_): string
+}
+
+type ta trait {
+    abstract label_a(x:_): string
+}
+
+type tb trait {
+    abstract label_b(x:_): string
+}
+
+type tc trait <: {ta, tb} {
+    abstract label_c(x:_): string
+}
+
+type box(T) {
+    pub box(value:T)
+}
+
+impl int <: shown
+def shown(x:int): string = "int"
+
+impl box(T<:shown) <: ta
+def label_a(x:box(T<:shown)): string = "a " ,, shown.shown(x^value)
+
+impl box(T<:shown) <: tb
+def label_b(x:box(T<:shown)): string = "b " ,, shown.shown(x^value)
+
+impl box(T<:shown) <: tc
+def label_c(x:box(T<:shown)): string = "c " ,, shown.shown(x^value)
+
+def {noinline} calls_ta(x:T<:ta): string = ta.label_a(x)
+
+# The type of the box is not known here, so its table is built at run time.
+def {noinline} boxed_ta(x:T<:shown): string = calls_ta(box(x))
+
+!println(ta.label_a(box(7)))
+!println(tb.label_b(box(7)))
+!println(tc.label_c(box(7)))
+!println(boxed_ta(7))

@@ -24,14 +24,14 @@ module AST (
   impurityName, impuritySeq, expectedImpurity,
   inliningName,
   TraitSpec, TraitImplSpec(..), KnownTraitImpl(..), traitImplModule,
-  TraitImplResolution(..), TypeVarBound,
+  TraitImplResolution(..), TypeVarBound, VTableConstraint,
   resolveTraitImpl, lookupTraitImpl, traitImplMoreSpecific,
   typePatternsMoreGeneral, specialiseTraitImpl, substituteTypeVars,
   mapBodyTypes, mapBodyTypesM, mapBodyTypesPosM,
   traitImplTypeBounds, traitImplConstraints,
-  traitImplConstraintsFor, canonicalise, sameTraitConstraint,
+  traitImplBindings, bindTypeVars, clearTypeVarBounds,
+  canonicalise, sameTraitConstraint,
   directTraitPrerequisites, allTraitPrerequisites, traitPrerequisiteLayout,
-  prerequisiteSlotOffset,
   TypeProto(..), TypeModifiers(..), TypeSpec(..), typeVarSet, TypeVarName(..),
   genericType, higherOrderType, isHigherOrder,
   isResourcefulHigherOrder, isTraitType, typeModule,
@@ -62,7 +62,7 @@ module AST (
   -- *AST types
   Module(..), isRootModule, ModuleInterface(..), ModuleImplementation(..),
   InterfaceHash, PubProcInfo(..),
-  StructID, structConstName, recordConstStruct,
+  StructID, structConstName, recordConstStruct, replaceConstStruct,
   lookupConstStruct, lookupConstInfo, cStringExpr,
   StructInfo(..), VTableComponent(..), VTableEntry(..), ConstValue(..), constValueSize, constantValue, closureStructId, constValueRepresentation,
   constValueAtOffset, constValuePrimArg, constValueExp,
@@ -1663,6 +1663,14 @@ recordConstStruct info exp = do
             logAST $ "Recorded structs: "
                 ++ showMap "{" ", " "}" ((++"::") .show) show structs
             return structID
+
+
+-- | Replace the contents of a constant struct of the current module.
+replaceConstStruct :: StructID -> StructInfo -> Compiler ()
+replaceConstStruct structID@(StructID _ num _) info =
+    updateModule $ \s -> s { modStructs = Map.insert num info $ modStructs s
+                           , modStructID = Map.insert info structID
+                                $ Map.filter (/= structID) $ modStructID s }
 
 
 -- | Make the vtables referenced by a body from the source module available to
@@ -4307,14 +4315,20 @@ typeVarBoundsIn _ _ = Set.empty
 sameTraitConstraint :: TypeSpec -> TypeSpec -> Bool
 sameTraitConstraint left right = canonicalType left == canonicalType right
   where
-    canonicalType = fst . fst . canonicalise 0 Map.empty . pure . clearBounds
-    clearBounds ty@TypeVariable{} = ty { typeVariableBounds=Set.empty }
-    clearBounds ty@TypeSpec{typeParams=params} =
-        ty { typeParams=clearBounds <$> params }
-    clearBounds ty@HigherOrderType{higherTypeParams=flows} =
-        ty { higherTypeParams=clearFlow <$> flows }
-    clearBounds ty = ty
-    clearFlow flow = flow { typeFlowType=clearBounds $ typeFlowType flow }
+    canonicalType = fst . fst . canonicalise 0 Map.empty . pure
+                        . clearTypeVarBounds
+
+
+-- |Remove the trait bounds from every type variable in a type.
+clearTypeVarBounds :: TypeSpec -> TypeSpec
+clearTypeVarBounds ty@TypeVariable{} = ty { typeVariableBounds=Set.empty }
+clearTypeVarBounds ty@TypeSpec{typeParams=params} =
+    ty { typeParams=clearTypeVarBounds <$> params }
+clearTypeVarBounds ty@HigherOrderType{higherTypeParams=flows} =
+    ty { higherTypeParams=clearFlow <$> flows }
+  where
+    clearFlow flow = flow { typeFlowType=clearTypeVarBounds $ typeFlowType flow }
+clearTypeVarBounds ty = ty
 
 
 -- |Instantiate a generic implementation declaration for a requested
@@ -4478,21 +4492,6 @@ traitPrerequisiteLayout trait = do
         return $ prerequisite : descendants
 
 
--- |The method-slot offset of targetTrait's own methods within the flat
--- layout of hostTrait, given targetTrait occurs in
--- traitPrerequisiteLayout hostTrait.  This is the same formula used to
--- project a prerequisite's vtable out of a caller-supplied vtable pointer;
--- here it is used to compute the offset from a concrete host constant.
-prerequisiteSlotOffset :: TraitSpec -> TraitSpec -> Compiler Int
-prerequisiteSlotOffset hostTrait targetTrait = do
-    layout <- traitPrerequisiteLayout hostTrait
-    let index = trustFromJust ("prerequisiteSlotOffset: " ++ show targetTrait
-            ++ " is not a prerequisite of " ++ show hostTrait) $
-            List.findIndex (sameTraitConstraint targetTrait) layout
-    counts <- mapM (fmap length . abstractProcs) (hostTrait : List.take index layout)
-    return $ sum counts
-
-
 -- |The trait bounds declared within an implementation type, in ABI order:
 -- type variables by first occurrence, then each variable's bounds in ascending
 -- order.
@@ -4523,21 +4522,12 @@ traitImplTypeBounds = typeBounds . implType
 -- to instantiate a partial implementation. An empty list means either the
 -- declaration does not match the request or the implementation is not partial.
 traitImplConstraints :: TraitImplSpec -> TraitImplSpec -> [TraitImplSpec]
-traitImplConstraints declared =
-    traitImplConstraintsFor (traitImplTypeBounds declared) declared
-
-
--- |Specialise an explicitly supplied, canonically ordered constraint
--- layout for a requested implementation. Compiled code should obtain this
--- list from VTableInfo rather than reconstructing it from the implementation.
-traitImplConstraintsFor :: [TypeVarBound] -> TraitImplSpec -> TraitImplSpec
-                          -> [TraitImplSpec]
-traitImplConstraintsFor constraints declared requested =
+traitImplConstraints declared requested =
   case traitImplBindings declared requested of
     Nothing -> []
     Just bindings ->
         [ TraitImplSpec (substituteTypeVars bindings bound) concrete
-        | (name, bound) <- constraints
+        | (name, bound) <- traitImplTypeBounds declared
         , let concrete = Map.findWithDefault
                 (TypeVariable name Set.empty) name bindings
         ]
@@ -4545,6 +4535,10 @@ traitImplConstraintsFor constraints declared requested =
 
 -- |A type variable together with the trait it is required to implement.
 type TypeVarBound = (TypeVarName, TraitSpec)
+
+-- |A requirement filled by a vtable's constraint slot: the type, expressed with
+-- the type variables of the vtable's trait impl, and the trait it implements.
+type VTableConstraint = (TypeSpec, TraitSpec)
 
 -- | The contents of a constant memory block.
 data StructInfo
@@ -4562,7 +4556,7 @@ data StructInfo
         vtableMod  :: ModSpec,      -- ^ The mod where this vtable is defined
         vtableComponents :: [VTableComponent],
                                     -- ^ Method layouts for the trait and its prerequisites
-        vtableConstraints :: [TypeVarBound]
+        vtableConstraints :: [VTableConstraint]
                                     -- ^ Constraint slots after method slots
     }
     -- | A constant memory block of characters, with 0-termination.  A more
@@ -4603,10 +4597,17 @@ data VTableComponent = VTableComponent {
 data VTableEntry
     = VTableStandalone Int StructID
         -- ^ Genuinely compiled as its own global constant.
-    | VTableEmbedded TraitImplSpec Int
-        -- ^ Embedded in another trait impl's vtable
-        -- `TraitImplSpec` is the host's trait impl spec
-        -- `Int` is the word offset
+    | -- | Embedded in another trait impl's vtable.
+      VTableEmbedded {
+        embeddedHost :: TraitImplSpec,
+                                    -- ^ The host's trait impl spec
+        embeddedOffset :: Int,      -- ^ The word offset in the host
+        embeddedMethods :: Int,     -- ^ The number of method slots it uses
+        embeddedConstraints :: [Maybe VTableConstraint]
+                                    -- ^ The host's constraint slots, up to the
+                                    -- last one used.  Nothing is a slot only
+                                    -- the host's other components use.
+    }
     deriving (Eq,Show,Generic)
 
 

@@ -8,9 +8,9 @@ AFTER EVERYTHING:
   public submods  : 
   public resources: 
   public procs    : trait_prerequisite_partial_impl.<0>
-  constants       : 0:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_prerequisite_partial_impl.before_label#adapter<0>,FnPointerStructMember trait_prerequisite_partial_impl.equivalent_label#adapter<0>], vtableExternal = False, vtableIndex = 1, vtableSpec = trait_prerequisite_partial_impl.box(Type0<:trait_prerequisite_partial_impl.printable) <: trait_prerequisite_partial_impl.ordered, vtableMod = ["trait_prerequisite_partial_impl"], vtableConstraints = [(Type0,trait_prerequisite_partial_impl.printable),(Type0,trait_prerequisite_partial_impl.printable)]}
+  constants       : 0:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_prerequisite_partial_impl.before_label#adapter<0>,FnPointerStructMember trait_prerequisite_partial_impl.equivalent_label#adapter<0>], vtableExternal = False, vtableIndex = 1, vtableSpec = trait_prerequisite_partial_impl.box(Type0<:trait_prerequisite_partial_impl.printable) <: trait_prerequisite_partial_impl.ordered, vtableMod = ["trait_prerequisite_partial_impl"], vtableConstraints = [(Type0,trait_prerequisite_partial_impl.printable)]}
                     1:: VTableInfo {vtableSize = 8, vtableData = [FnPointerStructMember trait_prerequisite_partial_impl.label#adapter<0>], vtableExternal = False, vtableIndex = 2, vtableSpec = wybe.int <: trait_prerequisite_partial_impl.printable, vtableMod = ["trait_prerequisite_partial_impl"], vtableConstraints = []}
-                    2:: VTableInfo {vtableSize = 32, vtableData = [FnPointerStructMember trait_prerequisite_partial_impl.before_label#adapter<0>,FnPointerStructMember trait_prerequisite_partial_impl.equivalent_label#adapter<0>,PointerStructMember trait_prerequisite_partial_impl#constant#1,PointerStructMember trait_prerequisite_partial_impl#constant#1], vtableExternal = False, vtableIndex = 3, vtableSpec = trait_prerequisite_partial_impl.box(wybe.int) <: trait_prerequisite_partial_impl.ordered, vtableMod = ["trait_prerequisite_partial_impl"], vtableConstraints = []}
+                    2:: VTableInfo {vtableSize = 24, vtableData = [FnPointerStructMember trait_prerequisite_partial_impl.before_label#adapter<0>,FnPointerStructMember trait_prerequisite_partial_impl.equivalent_label#adapter<0>,PointerStructMember trait_prerequisite_partial_impl#constant#1], vtableExternal = False, vtableIndex = 3, vtableSpec = trait_prerequisite_partial_impl.box(wybe.int) <: trait_prerequisite_partial_impl.ordered, vtableMod = ["trait_prerequisite_partial_impl"], vtableConstraints = []}
   imports         : use trait_prerequisite_partial_impl.box
                     use trait_prerequisite_partial_impl.equivalent
                     use trait_prerequisite_partial_impl.ordered
@@ -112,7 +112,7 @@ target triple   = ????
 
 @"trait_prerequisite_partial_impl##vtable#1" = unnamed_addr constant {ptr, ptr} { ptr @"trait_prerequisite_partial_impl#.before_label#adapter<0>", ptr @"trait_prerequisite_partial_impl#.equivalent_label#adapter<0>" }, align 8
 @"trait_prerequisite_partial_impl##vtable#2" = unnamed_addr constant {ptr} { ptr @"trait_prerequisite_partial_impl#.label#adapter<0>" }, align 8
-@"trait_prerequisite_partial_impl##vtable#3" = unnamed_addr constant {ptr, ptr, ptr, ptr} { ptr @"trait_prerequisite_partial_impl#.before_label#adapter<0>", ptr @"trait_prerequisite_partial_impl#.equivalent_label#adapter<0>", ptr @"trait_prerequisite_partial_impl##vtable#2", ptr @"trait_prerequisite_partial_impl##vtable#2" }, align 8
+@"trait_prerequisite_partial_impl##vtable#3" = unnamed_addr constant {ptr, ptr, ptr} { ptr @"trait_prerequisite_partial_impl#.before_label#adapter<0>", ptr @"trait_prerequisite_partial_impl#.equivalent_label#adapter<0>", ptr @"trait_prerequisite_partial_impl##vtable#2" }, align 8
 
 declare external fastcc i64 @"wybe#.int#.fmt<2>"(i64, i64, i8)
 declare external fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64)
