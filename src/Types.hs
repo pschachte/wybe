@@ -725,7 +725,7 @@ typeErrorMessage (ReasonBadCast caller callee argNum pos) =
         ++ ", argument " ++ show argNum
 typeErrorMessage (ReasonBadConstraint caller callee argNum exp ty pos) =
     Message Error pos $
-        "Type constraint (:" ++ show ty ++ ") in call from "
+        "Type constraint " ++ show ty ++ " in call from "
         ++ showProcName caller
         ++ " to " ++ showProcOrVarName callee ++ ", argument " ++ show argNum
         ++ ", is incompatible with expression " ++ show exp
