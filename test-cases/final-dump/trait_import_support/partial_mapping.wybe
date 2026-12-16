@@ -1,0 +1,19 @@
+# Export a partial implementation so a consumer must instantiate its vtable.
+
+type hash trait {
+    abstract hash(x:_): int
+}
+
+impl int <: hash
+def hash(x:int): int = x
+
+type mapping(K,V) trait {
+    abstract key_hash(x:_(K,V), key:K): int
+}
+
+type hashmap(K,V) {
+    pub hashmap(key:K, value:V)
+}
+
+impl hashmap(K<:hash,V) <: mapping(K,V)
+def key_hash(x:hashmap(K<:hash,V), key:K): int = hash.hash(key)

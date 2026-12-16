@@ -1,0 +1,32 @@
+# Two type variables of a method with the same bound each use their own vtable.
+
+type shown trait {
+    abstract shown(x:_): string
+}
+
+type ta trait {
+    abstract both(x:_, a:A<:shown, b:B<:shown): string
+}
+
+type box(T) {
+    pub box(value:T)
+}
+
+impl int <: shown
+def shown(x:int): string = "int"
+
+impl bool <: shown
+def shown(x:bool): string = "bool"
+
+impl int <: ta
+def both(x:int, a:A<:shown, b:B<:shown): string =
+    shown.shown(a) ,, " " ,, shown.shown(b)
+
+impl box(T<:shown) <: ta
+def both(x:box(T<:shown), a:T1<:shown, b:T2<:shown): string =
+    shown.shown(x^value) ,, " " ,, shown.shown(a) ,, " " ,, shown.shown(b)
+
+!println(ta.both(1, 1, true))
+!println(ta.both(1, true, 1))
+!println(ta.both(box(true), 1, true))
+!println(ta.both(box(1), true, 1))

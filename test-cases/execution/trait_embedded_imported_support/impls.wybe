@@ -1,0 +1,51 @@
+# Defines implementations embedded in the vtables of others.
+
+pub type shown trait {
+    abstract shown(x:_): string
+}
+
+pub type ta trait {
+    abstract label_a(x:_): string
+}
+
+pub type tb trait {
+    abstract label_b(x:_): string
+}
+
+pub type tc trait <: {ta, tb} {
+    abstract label_c(x:_): string
+}
+
+pub type box(T) {
+    pub box(value:T)
+}
+
+pub type crate(T) {
+    pub crate(value:T)
+}
+
+impl int <: shown
+def shown(x:int): string = "int"
+
+impl box(T) <: ta
+def label_a(x:box(T)): string = "a"
+
+impl box(T<:shown) <: tb
+def label_b(x:box(T<:shown)): string = "b " ,, shown.shown(x^value)
+
+impl box(T<:shown) <: tc
+def label_c(x:box(T<:shown)): string = "c " ,, shown.shown(x^value)
+
+impl crate(T<:shown) <: ta
+def label_a(x:crate(T<:shown)): string = "a " ,, shown.shown(x^value)
+
+impl crate(T) <: tb
+def label_b(x:crate(T)): string = "b"
+
+impl crate(int) <: tc
+def label_c(x:crate(int)): string = "c"
+
+pub def {noinline} calls_ta(x:T<:ta): string = ta.label_a(x)
+pub def {noinline} calls_tb(x:T<:tb): string = tb.label_b(x)
+pub def {noinline} calls_tc(x:T<:tc): string =
+    tc.label_c(x) ,, ", " ,, calls_ta(x) ,, ", " ,, calls_tb(x)

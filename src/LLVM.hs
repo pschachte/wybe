@@ -1064,13 +1064,20 @@ writeLPVMCall "make_vtable" _ args pos = do
                 let nonvolatile = ArgInt 0 $ Representation $ Bits 1
                     copyBytes = intConst (fromIntegral $ methodSlots * wordSizeBytes)
                 writeCCall copyfn [] [table, template, copyBytes, nonvolatile] Nothing
-            forM_ (zip [methodSlots..] constraintVTables) $ \(index, constraint) -> do
+            -- A null constraint marks a slot that is never read
+            let constraintSlots =
+                    [ slot | slot@(_, constraint) <- zip [methodSlots..] constraintVTables
+                           , not $ isNull constraint ]
+            forM_ constraintSlots $ \(index, constraint) -> do
                 destination <- getElementPtr True (llvmTypeRep CPointer)
                     (Just table) [ArgInt (fromIntegral index) intType]
                 llvmStore destination constraint
         (ins, outs) ->
             shouldnt $ "lpvm make_vtable with inputs " ++ show ins
                 ++ " and outputs " ++ show outs
+  where
+    isNull (ArgInt 0 _) = True
+    isNull _ = False
 writeLPVMCall "access" _ args pos = do
     releaseDeferredCall
     args' <- partitionArgs "lpvm access instruction" args
@@ -1750,8 +1757,12 @@ llvmValue (ArgUndef _) = return "undef"
 llvmConstValue :: ConstValue -> LLVM String
 llvmConstValue (IntStructMember val _) = return $ show val
 llvmConstValue (FloatStructMember val _) = return $ show val
-llvmConstValue (PointerStructMember structID) =
-    return $ llvmGlobalName $ structConstName structID
+llvmConstValue (PointerStructMember structID) = do
+    info <- lift $ lookupConstInfo structID
+    return $ llvmGlobalName $ case info of
+        Just VTableInfo{vtableMod=owner, vtableIndex=index} ->
+            llvmVTableName owner index
+        _ -> structConstName structID
 llvmConstValue (FnPointerStructMember pspec) =
     return $ llvmGlobalName $ mangleProcSpec pspec
 llvmConstValue (UndefStructMember sz) = return "undef"
@@ -2498,16 +2509,35 @@ llvmGlobalInfoName (GlobalResource res) =
      fst <$> llvmResource res
 llvmGlobalInfoName (GlobalVariable var) = return $ llvmGlobalName var
 llvmGlobalInfoName (GlobalVTable ispec) = do
-    knownTraitImpls <- lift $ getModuleImplementationField modKnownTraitImpls
-    let opmod = traitImplMod . trustFromJust ("llvmGlobalInfoName " ++ show ispec) $ Map.lookup ispec knownTraitImpls
-    thisMod <- lift getModuleSpec
-    let mod = fromMaybe thisMod opmod
-    vTables <- lift $ getModule modVTables `inModule` mod
-    let index = case Map.lookup ispec vTables of
-            Just (VTableStandalone i _) -> i
-            _ -> shouldnt $ "llvmGlobalInfoName: missing standalone vtable "
-                ++ show ispec ++ " in " ++ showModSpec mod
-    return $ llvmGlobalName $ llvmVTableName mod index
+    localTables <- lift $ getModule modVTables
+    case Map.lookup ispec localTables of
+        Just entry -> vtableEntryName ispec entry
+        Nothing -> do
+            knownTraitImpls <- lift $
+                getModuleImplementationField modKnownTraitImpls
+            let opmod = traitImplMod . trustFromJust
+                    ("llvmGlobalInfoName " ++ show ispec) $
+                    Map.lookup ispec knownTraitImpls
+            thisMod <- lift getModuleSpec
+            let definingMod = fromMaybe thisMod opmod
+            vTables <- lift $ getModule modVTables `inModule` definingMod
+            vtableEntryName ispec $ trustFromJust
+                ("llvmGlobalInfoName: missing vtable " ++ show ispec
+                    ++ " in " ++ showModSpec definingMod) $
+                Map.lookup ispec vTables
+
+
+vtableEntryName :: TraitImplSpec -> VTableEntry -> LLVM LLVMName
+vtableEntryName spec (VTableStandalone _ structID) = do
+    info <- lift $ lookupConstInfo structID
+    case info of
+        Just VTableInfo{vtableMod=owner, vtableIndex=index} ->
+            return $ llvmGlobalName $ llvmVTableName owner index
+        _ -> shouldnt $ "llvmGlobalInfoName: non-vtable metadata for "
+            ++ show spec
+vtableEntryName spec VTableEmbedded{} =
+    shouldnt $ "llvmGlobalInfoName: embedded vtable has no global: "
+        ++ show spec
 
 
 -- | Make a suitable LLVM name for a foreign (e.g., C) function.

@@ -3014,14 +3014,30 @@ mostSpecificMatch :: [(CallInfo, Typing)]
                    -> Compiler (Maybe (CallInfo, Typing))
 mostSpecificMatch matches = do
     traitImpls <- getModuleImplementationField modKnownTraitImpls
-    return $ case List.filter (mostSpecific traitImpls) matches of
+    declared <- mapM declaredBounds matches
+    let compared = zip matches declared
+    return $ case [match | (match, d) <- compared
+                         , mostSpecific traitImpls compared match d] of
         [match] -> Just match
         _ -> Nothing
   where
-    mostSpecific traitImpls match =
-        all (\other -> sameMatch match other
-                    || paramsMoreGeneral traitImpls other match)
-            matches
+    mostSpecific traitImpls compared match d =
+        all (\(other, otherDeclared) ->
+                sameMatch match other
+                || paramsMoreGeneral traitImpls otherDeclared d)
+            compared
+    declaredBounds m@(info@FirstInfo{fiProc=spec, fiTypes=tys}, typing) = do
+        def <- getProcDef spec
+        let params = content <$> procProtoParams (procProto def)
+            declTys = paramType <$> List.filter ((==Ordinary) . paramFlowType) params
+            procBounds = procBoundedTypeParams def
+            declared (TypeVariable n own, TypeVariable d _) =
+                [(n, Right $ own `Set.union` Set.fromList
+                        [b | (d', b) <- procBounds, d' == d])]
+            declared _ = []
+            dict = Map.fromList $ concatMap declared $ zip tys declTys
+        return (info, typing{tvarDict = Map.union dict $ tvarDict typing})
+    declaredBounds m = return m
     sameMatch (FirstInfo{fiProc=left}, _)
               (FirstInfo{fiProc=right}, _) = left == right
     sameMatch _ _ = False
