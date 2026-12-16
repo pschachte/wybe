@@ -30,6 +30,247 @@ import           Config        (specialName2)
 import Data.Maybe.HT (toMaybe)
 
 
+--  BEGIN MAJOR DOC
+-- # Reading the `AliasSummary` (interprocedural alias summaries)
+--
+-- Every compiled procedure in a final dump (`wybemk --log=FinalDump ...`, or
+-- any final-dump test's expected output) carries an `AliasSummary` block:
+--
+-- ```
+-- proc simpleMerge > public (1 calls)
+-- 0: alias_fork1.simpleMerge<0>
+-- simpleMerge(tl##0:mytree.tree, tr##0:mytree.tree, ?#result##0:mytree.tree)<{}; {}; {}>:
+--   AliasSummary:
+--     ExtReturn 2.Field 0 -> [ExtParam 0, ExtParam 1]
+--     ExtReturn 2.Field 16 -> [ExtPhantom (ExtParam 0) (Field 16), ExtPhantom (ExtParam 1) (Field 16)]
+--     ExtReturn 2.FieldIdent -> [ExtConst alias_fork1#constant#0]
+-- ```
+--
+-- This section explains what the block means and what it guarantees.  The
+-- data type is `ProcPTGSummary` (defined in the AST module). It is built by
+-- `projectSummary` and applied at call sites by `instantiateSummary`, both below.
+--
+--
+-- ## 1. The big picture
+--
+-- **The summary describes the aliasing a call to the procedure may
+-- *introduce*. It is not the maximum aliasing that may hold after the call.**
+--
+-- The summary is a *transfer function*, not a state. When a caller reaches a
+-- call, it already has its own points-to graph `G`, which records every
+-- aliasing relation that holds before the call, including any aliasing among the
+-- arguments. The call's effect is:
+--
+-- ```
+-- G_after  =  G  ⊔  instantiate(summary, actual arguments)
+-- ```
+--
+-- `⊔` is a pure union (`writeField`/`addVarNodes` only add edges, never remove
+-- them). So the summary only needs to state what the callee *adds*.
+-- Aliasing that already existed among the arguments stays in `G`, and the caller
+-- combines it with the new edges. For example, if the summary says "the result
+-- *is* parameter 0" and the caller knows parameter 0 already shares memory with
+-- parameter 1, the caller concludes that the result shares memory with parameter
+-- 1 too. The summary never has to say so.
+--
+-- The construction enforces this: the summary contains only facts the body
+-- created.
+--
+-- * **Analysis starts from an edgeless graph.** Each input parameter is seeded
+--   as its own distinct node with no field edges (`seedParam`). The summary
+--   therefore never states anything about how the inputs relate to each other
+--   on entry. That question ("is this argument unaliased?") is answered
+--   separately, by the specialisation machinery: the
+--   `InterestingCallProperties` and `MultiSpeczDepInfo` lines next to the
+--   summary.
+-- * **Reads do not produce entries.** When the body reads a field of an input
+--   (`p.f`), the analysis invents a placeholder node for the unknown contents
+--   (a *phantom*) and links `p.f -> phantom`. That edge only records structure
+--   that already existed, so `projectSummary` deliberately leaves it out
+--   (`isReadPlaceholder`). A getter like `x(p)` therefore contributes nothing
+--   about `p` itself. Its only entry is the identity link from the result to the
+--   memory it reads (see §3).
+-- * **Every remaining edge was written by the body:** an `lpvm mutate`, a
+--   constructor building a cell, a value moved into an output, a store into a
+--   global, or the instantiated summary of a callee (which is itself "edges that
+--   callee introduced").
+--
+-- The summary is a *may* summary, and the guarantee runs one way:
+--
+-- * **An entry means the call *may* introduce that aliasing.** Branches are
+--   unioned. In `simpleMerge` above, `Field 0 -> [ExtParam 0, ExtParam 1]` means
+--   the result's field 0 is `tl` on some paths and `tr` on others, not both at
+--   once.
+-- * **A missing entry means the call *definitely does not* introduce that
+--   aliasing.** This is the guarantee the optimiser depends on. "No
+--   aliasing" is what licenses destructive (in-place) update, so the analysis
+--   only reports it when it is sure. Whenever it cannot model an operation, it
+--   adds edges rather than dropping them (see §5).
+--
+-- An empty summary, `AliasSummary: []`, means that calling the procedure creates
+-- no new sharing between anything the caller can see. Its outputs are fresh, or
+-- are not pointers at all.
+--
+--
+-- ## 2. Reading the syntax
+--
+-- Each line is one edge group:
+--
+-- ```
+-- <source node>.<field> -> [<target node>, <target node>, ...]
+-- ```
+--
+-- Read it as: *after the call, field `<field>` of `<source>` may point to any of
+-- the targets.* `FieldIdent` is the exception (see below).
+--
+-- ### Nodes (`ExtNode`)
+--
+-- A summary can only refer to memory the caller can identify, so nodes are
+-- named relative to the call boundary rather than by callee variable names.
+--
+-- - `ExtParam i`: The memory the *input* parameter `i` points to.
+-- - `ExtReturn i`: The memory written to the *output* parameter `i`.
+-- - `ExtGlobal <<r>>`: The memory held in global/resource `r`.
+-- - `ExtConst c`: A statically allocated constant (a string literal, or a constant structure such as `node(empty, 0, empty)`). Such memory must never be updated in place.
+-- - `ExtPhantom base f`: Existing memory that the body reached by reading field `f` of `base`. It has no name of its own, so it is named by the access path that reached it.
+--
+-- **Parameter numbering.** `i` is the position in the procedure's *full*
+-- parameter list (inputs and outputs together) as printed in the header. In
+-- `simpleMerge(tl, tr, ?#result)`, `tl` is 0, `tr` is 1 and `#result` is 2.
+-- Whether a parameter is an input or an output decides whether it appears as
+-- `ExtParam` or `ExtReturn`.
+--
+-- **Phantoms are depth-capped.** Phantom nesting is cut off at depth 1
+-- (`collapsePhantom`), so `ExtPhantom (ExtParam 0) (Field 16)` stands for
+-- "whatever `p0.16` points to, *and everything reachable below it*". Without the
+-- cap, recursive procedures would never reach a fixpoint. The price is
+-- precision: deep structure inside an argument is merged into one node.
+--
+-- ### Fields (`FieldKey`)
+--
+-- - `Field k`: The pointer stored at byte offset `k` of the source cell. Offsets come straight from `lpvm access`/`mutate`, so they include the adjustment for constructor tag bits and can be negative or odd, e.g. `Field (-1)` or `Field 7`.
+-- - `FieldAny`: A field at an offset not known at compile time. It acts as a wildcard: a read of any `Field k` also sees `FieldAny`'s targets.
+-- - `FieldIdent`: **Not a field.** `X.FieldIdent -> [Y, ...]` means *X may be the same memory as Y*: the output is a pointer to Y itself, not a cell containing a pointer to Y. Only `ExtReturn` sources carry it.
+--
+--
+-- ## 3. The patterns you will see
+--
+-- **Pass-through: the output *is* an input.**
+--
+-- ```
+-- updateX(p1, ?p2):            # ?p2 = p1 on some path
+--   AliasSummary:
+--     ExtReturn 1.FieldIdent -> [ExtParam 0]
+-- ```
+--
+-- The call may make `p2` refer to the same memory as `p1`. A caller must not
+-- update one in place while the other is live.
+--
+-- **Embedding: an input is stored inside the output.**
+--
+-- ```
+-- ExtReturn 2.Field 0 -> [ExtParam 0, ExtParam 1]
+-- ```
+--
+-- The result is a new cell whose field 0 holds `tl` or `tr`. The result is
+-- distinct from both inputs, but they now share structure through it.
+--
+-- **Interior sharing: the output shares a sub-structure of an input.**
+--
+-- ```
+-- ExtReturn 2.Field 16 -> [ExtPhantom (ExtParam 0) (Field 16), ...]
+-- ```
+--
+-- The result's field 16 holds whatever `tl`'s field 16 held (e.g. its right
+-- subtree). A getter (`?out = in.field`) appears as
+-- `ExtReturn i.FieldIdent -> [ExtPhantom (ExtParam j) (Field k)]`: the output
+-- *is* that interior memory.
+--
+-- **Constants.**
+--
+-- ```
+-- ExtReturn 2.FieldIdent -> [ExtConst alias_fork1#constant#0]
+-- ```
+--
+-- On some path the result is a static constant. The caller must treat it as
+-- shared and must not update it in place.
+--
+-- **Non-destructive update (setters, `lpvm mutate`).**
+--
+-- ```
+-- upper_right(#rec, ?#rec', #field):
+--   AliasSummary:
+--     ExtParam 0.Field 8 -> [ExtParam 2]
+--     ExtReturn 1.Field 8 -> [ExtParam 2]
+--     ExtReturn 1.FieldIdent -> [ExtParam 0]
+-- ```
+--
+-- This is how a field update (copy `#rec`, set field 8) is summarised. The
+-- analysis has to be sound for both ways the procedure may be compiled: as a
+-- copy, and as an update in place in a specialisation where `#rec` is known to
+-- be unaliased. It therefore models the new record as *possibly the same memory
+-- as the old one* (the `FieldIdent` line). It also records that the old record's
+-- field 8 may now point to `#field` (the `ExtParam 0` line). This is still
+-- aliasing the call may introduce: for the in-place version it is exactly what
+-- happens, and for the copying version it is a safe over-approximation.
+--
+-- **Globals / resources.**
+--
+-- ```
+-- ExtGlobal <<compound_resource.baz>>.FieldAny -> [...]
+-- ```
+--
+-- The call may store the listed memory into the resource. Once stored, that
+-- memory is escaped and counts as aliased in every caller.
+--
+--
+-- ## 4. How the caller uses it
+--
+-- At each call site, `instantiateSummary` maps every `ExtNode` to the caller's
+-- own nodes:
+--
+-- * `ExtParam i` becomes whatever the actual argument `i` points to *in the
+--   caller's graph*. This is where pre-existing aliasing comes back in.
+-- * `ExtReturn i` becomes the caller's out-argument variable. A fresh cell is
+--   created for it unless `FieldIdent` says the output is an existing node, in
+--   which case the output is bound to that node.
+-- * `ExtGlobal` and `ExtConst` become the corresponding global or constant node.
+-- * `ExtPhantom base f` becomes the result of reading field `f` of the resolved
+--   `base` in the caller's graph.
+--
+-- Every non-`FieldIdent` edge is then replayed as a field write on the resolved
+-- nodes. Because it all goes through the caller's graph, the summary does not
+-- need to be specialised to the context it is called from. One summary,
+-- serialised into the object file, serves every call site and every module.
+--
+--
+-- ## 5. Where the summary over-approximates
+--
+-- The summary is an *upper bound* on what the call may introduce. It may list
+-- aliasing that never happens at runtime. That costs optimisation opportunities
+-- but never correctness. The known sources are:
+--
+-- * **The phantom depth cap** (§2) merges everything below `base.f` into one
+--   node. This produces some of the denser phantom-to-phantom lines in string
+--   procedures such as `printTree1`.
+-- * **Non-destructive updates are modelled as possibly in place** (§3).
+-- * **Opaque calls** (higher-order `PrimHigher` and trait/virtual
+--   `PrimVirtualCall`) are treated as "every pointer output may alias every
+--   pointer input".
+-- * **Generic (type-variable) values** are treated as possibly pointers, because
+--   their runtime representation is boxed.
+-- * **Values loaded from a global are identified with the global's own node.**
+--   As a result, storing a loaded value back produces a self-edge such as
+--   `ExtGlobal g.FieldAny -> [ExtGlobal g]`.
+-- * **Allocation-site abstraction.** All cells allocated at one `lpvm alloc`
+--   are a single node, so cells from different loop iterations or recursive
+--   calls cannot be told apart.
+--
+-- None of these over-approximations change the meaning of the summary: it lists
+-- aliasing the call may introduce, and it never reports aliasing that existed
+-- before the call.
+--  END MAJOR DOC
+
 -- During analysis the working state is a "PointsToGraph" (see
 -- "PointsToGraph.hs"), tracking which fields point to what and in which
 -- direction.  At proc exit, "projectSummary" shrinks it to the nodes a caller

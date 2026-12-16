@@ -2769,6 +2769,13 @@ data ExtNode
 -- | The serialized interprocedural points-to summary: a projection of a proc's
 -- final PointsToGraph onto the nodes visible across the call boundary, preserving
 -- field/direction structure for the caller (and future analyses).
+--
+-- It describes the aliasing a call MAY INTRODUCE (not the maximum aliasing that
+-- may hold afterwards): the caller unions it into its own graph, which already
+-- holds any pre-existing aliasing among the arguments.  A missing edge is a
+-- guarantee that the call creates no such sharing.  See the "Reading the
+-- AliasSummary" documentation in the AliasAnalysis module for how to read the
+-- dumped form.
 newtype ProcPTGSummary = ProcPTGSummary (Map ExtNode (Map FieldKey (Set ExtNode)))
     deriving (Eq, Ord, Generic)
 
