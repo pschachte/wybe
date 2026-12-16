@@ -1,0 +1,37 @@
+# Overload resolution compares candidates on the trait bounds declared on their
+# parameters, so a bounded candidate is chosen over an unbounded one even when
+# the argument's type is a bounded type variable of the caller.  A bound that
+# follows from another through a blanket impl is also less specific.
+
+type titled trait {
+    abstract title(x:_): string
+}
+
+type labelled trait {
+    abstract label(x:_): string
+}
+
+impl int <: titled
+
+def title(x:int): string = "Int"
+
+impl T<:titled <: labelled
+
+def label(x:T<:titled): string = titled.title(x)
+
+# T<:titled is more specific than an unbounded T.
+def describe(x:T): string = "anything"
+def describe(x:T<:titled): string = "titled"
+
+# T<:titled is more specific than T<:labelled, through the blanket impl above.
+def tag(x:T<:labelled): string = "labelled"
+def tag(x:T<:titled): string = "titled"
+
+def describe_generic(x:T<:titled): string = describe(x)
+def tag_generic(x:T<:titled): string = tag(x)
+
+!println(describe(1))
+!println(describe(true))
+!println(describe_generic(1))
+!println(tag(1))
+!println(tag_generic(1))

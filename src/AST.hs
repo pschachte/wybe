@@ -4121,9 +4121,12 @@ traitImplMoreSpecific specific general =
 -- bounded general variable because applicability is checked before ranking.
 traitImplSubsumes :: TraitImplSpec -> TraitImplSpec -> Bool
 traitImplSubsumes general specific =
-    typePatternsMoreGeneral Map.empty Map.empty (const $ const True)
+    typePatternsMoreGeneral Map.empty Map.empty concreteSatisfies
         [implType general, implTrait general]
         [implType specific, implTrait specific]
+  where
+    concreteSatisfies _ TypeVariable{} = False
+    concreteSatisfies _ _ = True
 
 
 -- |Whether each general type pattern accepts every type accepted by the
@@ -4145,8 +4148,11 @@ typePatternsMoreGeneral generalDict specificDict satisfiesBound
     boundGuaranteed bindings (name, bound) =
         case Map.lookup name bindings of
             Just TypeVariable{typeVariableName=specificName} ->
-                any (sameTraitConstraint specialisedBound) $ Map.findWithDefault Set.empty specificName
-                        specificBounds
+                let known = Map.findWithDefault Set.empty specificName
+                                specificBounds
+                in any (sameTraitConstraint specialisedBound) known
+                   || satisfiesBound specialisedBound
+                        (TypeVariable specificName known)
             Just concrete -> satisfiesBound specialisedBound concrete
             Nothing -> False
       where
