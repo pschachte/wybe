@@ -12,3 +12,4 @@ The following have contributed code to the Wybe project:
 * Leyan (Terry) Lin
 * Chris Chamberlain
 * Haopeng Luo
+* Saumitra Lohokare

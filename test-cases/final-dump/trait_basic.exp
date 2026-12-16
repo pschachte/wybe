@@ -59,7 +59,7 @@ type_var_bound_union(x##0:T<:{trait_import_support.basic_named, trait_import_sup
   AliasSummary:
     ExtReturn 2.FieldIdent -> [ExtParam 0, ExtParam 3]
   InterestingCallProperties: []
-    ~#vtable##0:opaque@0(~x##0:T<:trait_import_support.basic_speaker, ?#result##0:wybe.string, ~#vtable##0:opaque) #0 @trait_basic:nn:nn
+    ~#vtable##0:opaque@0(~x##0:T<:{trait_import_support.basic_named, trait_import_support.basic_speaker}, ?#result##0:wybe.string, ~#vtable##0:opaque) #0 @trait_basic:nn:nn
 
   LLVM code       :
 
