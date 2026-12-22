@@ -861,7 +861,7 @@ addClosure regularProcSpec@(ProcSpec mod nm pID _) free pos name = do
                 closureDef =
                     ProcDef name (ProcProto name params'' res) (ProcDefSrc body)
                     Nothing tmpCtr 0 Map.empty Private Nothing detism Inline impurity
-                    (ClosureProc regularProcSpec $ List.null pres && List.null posts) NoSuperproc Map.empty [] 0 Set.empty
+                    (ClosureProc regularProcSpec simple) NoSuperproc Map.empty [] 0 Set.empty
             logUnbranch $ "Creating closure for " ++ show regularProcSpec
             logUnbranch $ "  with params: " ++ show params''
             logUnbranch $ "  with args  : " ++ show args
