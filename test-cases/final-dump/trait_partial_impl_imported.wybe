@@ -1,0 +1,10 @@
+# A concrete use of an imported partial implementation owns the completed
+# vtable constant while referring to the imported template's procedures.
+
+use trait_import_support.partial_mapping,
+    trait_import_support.partial_mapping.hash,
+    trait_import_support.partial_mapping.hashmap,
+    trait_import_support.partial_mapping.mapping
+
+?m = hashmap(7, "seven")
+!println(mapping.key_hash(m, 7))

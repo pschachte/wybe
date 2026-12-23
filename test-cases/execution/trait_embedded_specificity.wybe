@@ -1,0 +1,37 @@
+# An implementation is only embedded in a host that resolves its trait to it,
+# rather than to a more specific implementation.
+
+type shown trait {
+    abstract shown(x:_): string
+}
+
+type ta trait {
+    abstract label_a(x:_): string
+}
+
+type tb trait <: ta {
+    abstract label_b(x:_): string
+}
+
+type box(T) {
+    pub box(value:T)
+}
+
+impl int <: shown
+def shown(x:int): string = "int"
+
+impl box(T) <: ta
+def label_a(x:box(T)): string = "general"
+
+impl box(T<:shown) <: ta
+def label_a(x:box(T<:shown)): string = "specific " ,, shown.shown(x^value)
+
+impl box(T<:shown) <: tb
+def label_b(x:box(T<:shown)): string = "b"
+
+def {noinline} calls_ta(x:T<:ta): string = ta.label_a(x)
+def {noinline} calls_tb(x:T<:tb): string = calls_ta(x)
+
+!println(calls_ta(box(3.5)))
+!println(calls_ta(box(1)))
+!println(calls_tb(box(1)))

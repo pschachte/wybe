@@ -1,0 +1,388 @@
+======================================================================
+AFTER EVERYTHING:
+
+
+--------------------------------------------------
+ Module trait_prerequisite_distinct_bounds
+  representation  : (not a type)
+  public submods  : 
+  public resources: 
+  public procs    : trait_prerequisite_distinct_bounds.<0>
+  constants       : 0:: CStringInfo {cstringChars = "box"}
+                    1:: VTableInfo {vtableSize = 8, vtableData = [FnPointerStructMember trait_prerequisite_distinct_bounds.shown#adapter<0>], vtableExternal = False, vtableIndex = 0, vtableSpec = wybe.int <: trait_prerequisite_distinct_bounds.shown, vtableMod = ["trait_prerequisite_distinct_bounds"], vtableConstraints = []}
+                    2:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_prerequisite_distinct_bounds.label_b#adapter<0>,FnPointerStructMember trait_prerequisite_distinct_bounds.label_a#adapter<0>], vtableExternal = False, vtableIndex = 2, vtableSpec = trait_prerequisite_distinct_bounds.box(Type0<:trait_prerequisite_distinct_bounds.shown) <: trait_prerequisite_distinct_bounds.tb, vtableMod = ["trait_prerequisite_distinct_bounds"], vtableConstraints = [(Type0,trait_prerequisite_distinct_bounds.shown)]}
+                    3:: VTableInfo {vtableSize = 24, vtableData = [FnPointerStructMember trait_prerequisite_distinct_bounds.label_b#adapter<0>,FnPointerStructMember trait_prerequisite_distinct_bounds.label_a#adapter<0>,PointerStructMember trait_prerequisite_distinct_bounds#constant#1], vtableExternal = False, vtableIndex = 3, vtableSpec = trait_prerequisite_distinct_bounds.box(wybe.int) <: trait_prerequisite_distinct_bounds.tb, vtableMod = ["trait_prerequisite_distinct_bounds"], vtableConstraints = []}
+                    4:: StructInfo {structSize = 16, structData = [IntStructMember 3 8,PointerStructMember c"box"]}
+  imports         : use trait_prerequisite_distinct_bounds.box
+                    use trait_prerequisite_distinct_bounds.shown
+                    use trait_prerequisite_distinct_bounds.ta
+                    use trait_prerequisite_distinct_bounds.tb
+                    use wybe
+  resources       : 
+  submodules      : trait_prerequisite_distinct_bounds.box, trait_prerequisite_distinct_bounds.shown, trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb
+  procs           : 
+
+module top-level code > public {semipure} (0 calls)
+0: trait_prerequisite_distinct_bounds.<0>
+()<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+  MultiSpeczDepInfo: [(10,(wybe.string.print<0>,fromList [NonAliasedParamCond 0 []])),(12,(wybe.string.print<0>,fromList [NonAliasedParamCond 0 []]))]
+    trait_prerequisite_distinct_bounds.tb.label_b<0>(7:trait_prerequisite_distinct_bounds.box(wybe.int), ?tmp#11##0:wybe.string, vtable trait_prerequisite_distinct_bounds.box(wybe.int) <: trait_prerequisite_distinct_bounds.tb:opaque)<{}; {}; {0}> #6 @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm cast(vtable trait_prerequisite_distinct_bounds.box(wybe.int) <: trait_prerequisite_distinct_bounds.tb:opaque, ?tmp#12##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign llvm add(~tmp#12##0:pointer, 8:wybe.int, ?tmp#13##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    trait_prerequisite_distinct_bounds.ta.label_a<0>(7:trait_prerequisite_distinct_bounds.box(wybe.int), ?tmp#14##0:wybe.string, ~tmp#13##0:opaque)<{}; {}; {0}> #7 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.,,<0>(1155:wybe.string, ~tmp#14##0:wybe.string, ?tmp#15##0:wybe.string) #8 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.,,<0>(~tmp#11##0:wybe.string, ~tmp#15##0:wybe.string, ?tmp#0##0:wybe.string) #9 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.print<0>[410bae77d3](~tmp#0##0:wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #10 @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#17##0:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#17##0:wybe.phantom, ?tmp#18##0:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm store(~%tmp#18##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm cast(vtable trait_prerequisite_distinct_bounds.box(Type0<:trait_prerequisite_distinct_bounds.shown) <: trait_prerequisite_distinct_bounds.tb:opaque, ?#vtableviewbase##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign llvm add(~#vtableviewbase##0:pointer, 8:wybe.int, ?#vtableview##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    trait_prerequisite_distinct_bounds.ta.label_a<0>(3.5:trait_prerequisite_distinct_bounds.box(wybe.float), ?tmp#2##0:wybe.string, ~#vtableview##0:opaque)<{}; {}; {0}> #11 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.print<0>[410bae77d3](~tmp#2##0:wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #12 @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#27##0:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#27##0:wybe.phantom, ?tmp#28##0:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm store(~%tmp#28##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc calls_ta > {inline} (2 calls)
+0: trait_prerequisite_distinct_bounds.calls_ta<0>
+calls_ta(x##0:T<:trait_prerequisite_distinct_bounds.ta <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    trait_prerequisite_distinct_bounds.ta.label_a<0>(~x##0:T<:trait_prerequisite_distinct_bounds.ta, ?#result##0:wybe.string, ~#vtable##0:opaque)<{}; {}; {0}> #0 @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc calls_tb > {inline} (1 calls)
+0: trait_prerequisite_distinct_bounds.calls_tb<0>
+calls_tb(x##0:T<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb} <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    trait_prerequisite_distinct_bounds.tb.label_b<0>(x##0:T<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb}, ?tmp#1##0:wybe.string, #vtable##0:opaque)<{}; {}; {0}> #0 @trait_prerequisite_distinct_bounds:nn:nn
+    foreign lpvm cast(~#vtable##0:opaque, ?#vtableviewbase##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    foreign llvm add(~#vtableviewbase##0:pointer, 8:wybe.int, ?#vtableview##0:pointer) @trait_prerequisite_distinct_bounds:nn:nn
+    trait_prerequisite_distinct_bounds.ta.label_a<0>(~x##0:T<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb}, ?tmp#3##0:wybe.string, ~#vtableview##0:opaque)<{}; {}; {0}> #5 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.,,<0>(1155:wybe.string, ~tmp#3##0:wybe.string, ?tmp#2##0:wybe.string) #3 @trait_prerequisite_distinct_bounds:nn:nn
+    wybe.string.,,<0>(~tmp#1##0:wybe.string, ~tmp#2##0:wybe.string, ?#result##0:wybe.string) #4 @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc label_a > {inline} (1 calls)
+0: trait_prerequisite_distinct_bounds.label_a<0>
+label_a([x##0:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {0}>], ?#result##0:wybe.string)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm move("box":wybe.string, ?#result##0:wybe.string) @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc label_a#adapter > {noinline} (0 calls)
+0: trait_prerequisite_distinct_bounds.label_a#adapter<0>
+label_a#adapter(x##0:Type0<:trait_prerequisite_distinct_bounds.ta, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm move("box":wybe.string, ?#result##0:wybe.string) @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc label_b > {inline} (1 calls)
+0: trait_prerequisite_distinct_bounds.label_b<0>
+label_b(x##0:trait_prerequisite_distinct_bounds.box(T<:trait_prerequisite_distinct_bounds.shown) <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~x##0:trait_prerequisite_distinct_bounds.box(T<:trait_prerequisite_distinct_bounds.shown), ?tmp#1##0:T<:trait_prerequisite_distinct_bounds.shown) @trait_prerequisite_distinct_bounds:nn:nn
+    trait_prerequisite_distinct_bounds.shown.shown<0>(~tmp#1##0:T<:trait_prerequisite_distinct_bounds.shown, ?#result##0:wybe.string, ~#vtable##0:opaque)<{}; {}; {0}> #1 @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc label_b#adapter > {noinline} (0 calls)
+0: trait_prerequisite_distinct_bounds.label_b#adapter<0>
+label_b#adapter(x##0:Type0<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb}, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm access(~#vtable##0:pointer, 16:wybe.int, 8:wybe.int, 0:wybe.int, ?#vtable#adapter0##0:opaque)
+    trait_prerequisite_distinct_bounds.shown.shown<0>(~x##0:T<:trait_prerequisite_distinct_bounds.shown, ?#result##0:wybe.string, ~#vtable#adapter0##0:opaque)<{}; {}; {0}> #1 @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc shown > {inline} (1 calls)
+0: trait_prerequisite_distinct_bounds.shown<0>
+shown(x##0:wybe.int, ?#result##0:wybe.string)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    wybe.int.fmt<2>(~x##0:wybe.int, 0:wybe.int, 32:wybe.char, ?#result##0:wybe.string) #1 @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc shown#adapter > {noinline} (0 calls)
+0: trait_prerequisite_distinct_bounds.shown#adapter<0>
+shown#adapter(x##0:Type0<:trait_prerequisite_distinct_bounds.shown, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~x##0:Type0<:trait_prerequisite_distinct_bounds.shown, ?x#adapter0##0:wybe.int)
+    wybe.int.fmt<2>(~x#adapter0##0:wybe.int, 0:wybe.int, 32:wybe.char, ?#result##0:wybe.string) #1 @trait_prerequisite_distinct_bounds:nn:nn
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_prerequisite_distinct_bounds'
+
+source_filename = "!ROOT!/final-dump/trait_prerequisite_distinct_bounds.wybe"
+target triple   = ????
+
+@"trait_prerequisite_distinct_bounds#constant#0" = private unnamed_addr constant [ ?? x i8 ] c"box\00", align 8
+@"trait_prerequisite_distinct_bounds##vtable#0" = unnamed_addr constant {ptr} { ptr @"trait_prerequisite_distinct_bounds#.shown#adapter<0>" }, align 8
+@"trait_prerequisite_distinct_bounds##vtable#2" = unnamed_addr constant {ptr, ptr} { ptr @"trait_prerequisite_distinct_bounds#.label_b#adapter<0>", ptr @"trait_prerequisite_distinct_bounds#.label_a#adapter<0>" }, align 8
+@"trait_prerequisite_distinct_bounds##vtable#3" = unnamed_addr constant {ptr, ptr, ptr} { ptr @"trait_prerequisite_distinct_bounds#.label_b#adapter<0>", ptr @"trait_prerequisite_distinct_bounds#.label_a#adapter<0>", ptr @"trait_prerequisite_distinct_bounds##vtable#0" }, align 8
+@"trait_prerequisite_distinct_bounds#constant#4" = private unnamed_addr constant {i64, ptr} { i64 3, ptr @"trait_prerequisite_distinct_bounds#constant#0" }, align 8
+
+declare external fastcc i64 @"wybe#.int#.fmt<2>"(i64, i64, i8)
+declare external fastcc i64 @"wybe#.string#.,,<0>"(i64, i64)
+declare external fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64)
+declare external ccc void @putchar(i8)
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc void @"trait_prerequisite_distinct_bounds#.<0>"() {
+  %"tmp#11##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.tb#.label_b<0>"(i64 7, ptr @"trait_prerequisite_distinct_bounds##vtable#3")
+  %"tmp#12##0" = ptrtoint ptr @"trait_prerequisite_distinct_bounds##vtable#3" to i64
+  %"tmp#13##0" = add i64 %"tmp#12##0", 8
+  %"tmp#29##0" = inttoptr i64 %"tmp#13##0" to ptr
+  %"tmp#14##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.ta#.label_a<0>"(i64 7, ptr %"tmp#29##0")
+  %"tmp#15##0" = tail call fastcc i64 @"wybe#.string#.,,<0>"(i64 1155, i64 %"tmp#14##0")
+  %"tmp#0##0" = tail call fastcc i64 @"wybe#.string#.,,<0>"(i64 %"tmp#11##0", i64 %"tmp#15##0")
+  tail call fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64 %"tmp#0##0")
+  call ccc void @putchar(i8 10)
+  %"#vtableviewbase##0" = ptrtoint ptr @"trait_prerequisite_distinct_bounds##vtable#2" to i64
+  %"#vtableview##0" = add i64 %"#vtableviewbase##0", 8
+  %"tmp#30##0" = inttoptr i64 %"#vtableview##0" to ptr
+  %"tmp#2##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.ta#.label_a<0>"(i64 bitcast( double 3.5 to i64 ), ptr %"tmp#30##0")
+  tail call fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64 %"tmp#2##0")
+  call ccc void @putchar(i8 10)
+  ret void
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.calls_ta<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#1##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.ta#.label_a<0>"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#1##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.calls_tb<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#1##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.tb#.label_b<0>"(i64 %"x##0", ptr %"#vtable##0")
+  %"#vtableviewbase##0" = ptrtoint ptr %"#vtable##0" to i64
+  %"#vtableview##0" = add i64 %"#vtableviewbase##0", 8
+  %"tmp#11##0" = inttoptr i64 %"#vtableview##0" to ptr
+  %"tmp#3##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.ta#.label_a<0>"(i64 %"x##0", ptr %"tmp#11##0")
+  %"tmp#2##0" = tail call fastcc i64 @"wybe#.string#.,,<0>"(i64 1155, i64 %"tmp#3##0")
+  %"tmp#12##0" = tail call fastcc i64 @"wybe#.string#.,,<0>"(i64 %"tmp#1##0", i64 %"tmp#2##0")
+  ret i64 %"tmp#12##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.label_a<0>"() {
+  %"tmp#5##0" = ptrtoint ptr @"trait_prerequisite_distinct_bounds#constant#4" to i64
+  ret i64 %"tmp#5##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.label_a#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#1##0" = ptrtoint ptr @"trait_prerequisite_distinct_bounds#constant#4" to i64
+  ret i64 %"tmp#1##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.label_b<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#5##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.shown#.shown<0>"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#5##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.label_b#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#4##0" = ptrtoint ptr %"#vtable##0" to i64
+  %"tmp#3##0" = add i64 %"tmp#4##0", 16
+  %"tmp#5##0" = inttoptr i64 %"tmp#3##0" to ptr
+  %"#vtable#adapter0##0" = load ptr, ptr %"tmp#5##0"
+  %"tmp#6##0" = tail call fastcc i64 @"trait_prerequisite_distinct_bounds#.shown#.shown<0>"(i64 %"x##0", ptr %"#vtable#adapter0##0")
+  ret i64 %"tmp#6##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.shown<0>"(i64 %"x##0") {
+  %"tmp#2##0" = tail call fastcc i64 @"wybe#.int#.fmt<2>"(i64 %"x##0", i64 0, i8 32)
+  ret i64 %"tmp#2##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.shown#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#1##0" = tail call fastcc i64 @"wybe#.int#.fmt<2>"(i64 %"x##0", i64 0, i8 32)
+  ret i64 %"tmp#1##0"
+}
+
+--------------------------------------------------
+ Module trait_prerequisite_distinct_bounds.box(T)
+  representation  : 64 bit unsigned
+  public submods  : 
+  public resources: 
+  public procs    : trait_prerequisite_distinct_bounds.box.box<0>
+                    trait_prerequisite_distinct_bounds.box.box<1>
+                    trait_prerequisite_distinct_bounds.box.value<0>
+                    trait_prerequisite_distinct_bounds.box.value<1>
+  constants       : 
+  imports         : use trait_prerequisite_distinct_bounds
+                    use wybe
+  resources       : 
+  procs           : 
+
+proc box > public {inline} (0 calls)
+0: trait_prerequisite_distinct_bounds.box.box<0>
+box(value##0:T <{}; {}; {0}>, ?#result##2:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {0}>)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~value##0:T, ?#result##2:trait_prerequisite_distinct_bounds.box(T)) @trait_prerequisite_distinct_bounds:nn:nn
+proc box > public {inline} (0 calls)
+1: trait_prerequisite_distinct_bounds.box.box<1>
+box(?value##0:T <{}; {}; {1}>, #result##0:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {1}>)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~#result##0:trait_prerequisite_distinct_bounds.box(T), ?value##0:T) @trait_prerequisite_distinct_bounds:nn:nn
+
+
+proc value > public {inline} (0 calls)
+0: trait_prerequisite_distinct_bounds.box.value<0>
+value(#rec##0:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {0}>, ?#result##0:T <{}; {}; {0}>)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~#rec##0:trait_prerequisite_distinct_bounds.box(T), ?#result##0:T) @trait_prerequisite_distinct_bounds:nn:nn
+proc value > public {inline} (0 calls)
+1: trait_prerequisite_distinct_bounds.box.value<1>
+value([#rec##0:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {0}>], ?#rec##2:trait_prerequisite_distinct_bounds.box(T) <{}; {}; {2}>, #field##0:T <{}; {}; {2}>)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm cast(~#field##0:T, ?#rec##2:trait_prerequisite_distinct_bounds.box(T)) @trait_prerequisite_distinct_bounds:nn:nn
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_prerequisite_distinct_bounds.box'
+
+source_filename = "!ROOT!/final-dump/trait_prerequisite_distinct_bounds.wybe"
+target triple   = ????
+
+
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.box#.box<0>"(i64 %"value##0") {
+  ret i64 %"value##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.box#.box<1>"(i64 %"#result##0") {
+  ret i64 %"#result##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.box#.value<0>"(i64 %"#rec##0") {
+  ret i64 %"#rec##0"
+}
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.box#.value<1>"(i64 %"#field##0") {
+  ret i64 %"#field##0"
+}
+
+--------------------------------------------------
+ Module trait_prerequisite_distinct_bounds.shown
+  representation  : (not yet known)
+  public submods  : 
+  public resources: 
+  public procs    : trait_prerequisite_distinct_bounds.shown.shown<0>
+  constants       : 
+  imports         : use trait_prerequisite_distinct_bounds
+                    use wybe
+  resources       : 
+  procs           : 
+
+proc shown > public abstract {inline} (0 calls)
+0: trait_prerequisite_distinct_bounds.shown.shown<0>
+shown(x##0:Type0<:trait_prerequisite_distinct_bounds.shown <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@0(~x##0:Type0<:trait_prerequisite_distinct_bounds.shown, ?#result##0:wybe.string, ~#vtable##0:opaque) #0
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_prerequisite_distinct_bounds.shown'
+
+source_filename = "!ROOT!/final-dump/trait_prerequisite_distinct_bounds.wybe"
+target triple   = ????
+
+
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.shown#.shown<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 0
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#2##0"
+}
+
+--------------------------------------------------
+ Module trait_prerequisite_distinct_bounds.ta
+  representation  : (not yet known)
+  public submods  : 
+  public resources: 
+  public procs    : trait_prerequisite_distinct_bounds.ta.label_a<0>
+  constants       : 
+  imports         : use trait_prerequisite_distinct_bounds
+                    use wybe
+  resources       : 
+  procs           : 
+
+proc label_a > public abstract {inline} (0 calls)
+0: trait_prerequisite_distinct_bounds.ta.label_a<0>
+label_a(x##0:Type0<:trait_prerequisite_distinct_bounds.ta <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@0(~x##0:Type0<:trait_prerequisite_distinct_bounds.ta, ?#result##0:wybe.string, ~#vtable##0:opaque) #0
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_prerequisite_distinct_bounds.ta'
+
+source_filename = "!ROOT!/final-dump/trait_prerequisite_distinct_bounds.wybe"
+target triple   = ????
+
+
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.ta#.label_a<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 0
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#2##0"
+}
+
+--------------------------------------------------
+ Module trait_prerequisite_distinct_bounds.tb
+  representation  : (not yet known)
+  public submods  : 
+  public resources: 
+  public procs    : trait_prerequisite_distinct_bounds.tb.label_b<0>
+  constants       : 
+  imports         : use trait_prerequisite_distinct_bounds
+                    use wybe
+  resources       : 
+  procs           : 
+
+proc label_b > public abstract {inline} (0 calls)
+0: trait_prerequisite_distinct_bounds.tb.label_b<0>
+label_b(x##0:Type0<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb} <{}; {}; {0}>, ?#result##0:wybe.string, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@0(~x##0:Type0<:{trait_prerequisite_distinct_bounds.ta, trait_prerequisite_distinct_bounds.tb}, ?#result##0:wybe.string, ~#vtable##0:opaque) #0
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_prerequisite_distinct_bounds.tb'
+
+source_filename = "!ROOT!/final-dump/trait_prerequisite_distinct_bounds.wybe"
+target triple   = ????
+
+
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc i64 @"trait_prerequisite_distinct_bounds#.tb#.label_b<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 0
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#2##0"
+}

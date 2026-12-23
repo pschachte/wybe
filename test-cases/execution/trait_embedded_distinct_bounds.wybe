@@ -1,0 +1,50 @@
+# An embedded implementation can have different bounds from its host.  Each
+# adapter uses the constraint for the right type variable, and the slots that
+# only the host needs can be left empty.
+
+type shown trait {
+    abstract shown(x:_): string
+}
+
+type named trait {
+    abstract named(x:_): string
+}
+
+type ta trait {
+    abstract label_a(x:_): string
+}
+
+type tb trait <: ta {
+    abstract label_b(x:_): string
+}
+
+type pair(A,B) {
+    pub pair(first:A, second:B)
+}
+
+impl int <: {shown, named}
+def shown(x:int): string = "int"
+def named(x:int): string = "named int"
+
+impl bool <: shown
+def shown(x:bool): string = "bool"
+
+impl pair(A,B<:shown) <: ta
+def label_a(x:pair(A,B<:shown)): string = shown.shown(x^second)
+
+impl pair(A<:{named, shown},B<:shown) <: tb
+def label_b(x:pair(A<:{named, shown},B<:shown)): string =
+    named.named(x^first) ,, " " ,, shown.shown(x^first) ,, " " ,, shown.shown(x^second)
+
+def {noinline} calls_ta(x:T<:ta): string = ta.label_a(x)
+def {noinline} calls_tb(x:T<:tb): string = tb.label_b(x) ,, ", " ,, calls_ta(x)
+
+# The types of the pairs are not known here, so their tables are built at run time.
+def {noinline} paired_ta(x:A, y:B<:shown): string = calls_ta(pair(x, y))
+def {noinline} paired_tb(x:A<:{named, shown}, y:B<:shown): string = calls_tb(pair(x, y))
+
+!println(calls_tb(pair(1, true)))
+!println(calls_ta(pair(1, true)))
+!println(calls_ta(pair(3.5, true)))
+!println(paired_tb(1, true))
+!println(paired_ta(3.5, true))

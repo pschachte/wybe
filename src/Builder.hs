@@ -196,6 +196,7 @@ import           AST
 import           ASTShow                   (logDump, logDumpWith)
 import           Callers                   (collectCallers)
 import           Clause                    (compileProc, compileLocalVTables,
+                                            fillGroundVTables,
                                             compileExternalVTables)
 import           Config
 import           Control.Monad
@@ -841,6 +842,7 @@ compileModSCC mspecs = do
     -- LOCAL VTABLE GENERATION
     -- This can add ABI adapter procedures, so it must precede clause generation.
     mapM_ compileLocalVTables mspecs
+    mapM_ fillGroundVTables mspecs
     -- CLAUSE GENERATION
     mapM_ (transformModuleProcs compileProc) mspecs
     -- EXTERNAL VTABLE GENERATION

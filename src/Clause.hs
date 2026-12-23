@@ -6,7 +6,7 @@
 --           : LICENSE in the root directory of this project.
 
 
-module Clause (compileProc, compileLocalVTables,
+module Clause (compileProc, compileLocalVTables, fillGroundVTables,
                compileExternalVTables) where
 
 import           AST
@@ -28,7 +28,8 @@ import           Util
 import           Resources
 import           UnivSet                           (emptyUnivSet)
 import           Config                            (byteBits, wordSize, wordSizeBytes,
-                                                    vtableNamePrefix, adapterNamePostfix)
+                                                    vtableNamePrefix, adapterNamePostfix,
+                                                    specialName2)
 
 
 ----------------------------------------------------------------
@@ -485,36 +486,6 @@ embedVTablePointer host offsetSlots = do
     return ([castPrim, addPrim], input)
 
 
--- |The trait-level layout metadata (total flattened method count,
--- constraint layout) for a trait implementation, computed the same way
--- compileVTable's standalone-compilation path would, but usable even when
--- no standalone constant for it exists because it was skipped as
--- redundant with another local implementation's embedding.
-vtableLayoutInfo :: TraitImplSpec -> Compiler (Int, [TypeVarBound])
-vtableLayoutInfo ispec = do
-    thisMod <- getModuleSpec
-    knownTraitImpls <- getModuleImplementationField modKnownTraitImpls
-    prerequisites <- traitPrerequisiteLayout $ implTrait ispec
-    let requests = ispec : [TraitImplSpec prerequisite (implType ispec)
-            | prerequisite <- prerequisites]
-        resolve request = case resolveTraitImpl request knownTraitImpls of
-            TraitImplResolved declared impl -> return (declared, traitImplMod impl)
-            TraitImplNotFound -> shouldnt $
-                "missing trait prerequisite implementation " ++ show request
-            TraitImplAmbiguous req candidates -> shouldnt $
-                "ambiguous trait prerequisite implementation " ++ show req
-                    ++ ": " ++ show candidates
-    resolved <- mapM resolve requests
-    counts <- forM resolved $ \(declared, owner) -> do
-        procMap <- getModuleImplementationField modTraitImplProcs
-            `inModule` fromMaybe thisMod owner
-        let procs = trustFromJust
-                ("trait implementation procedures for " ++ show declared) $
-                Map.lookup declared procMap
-        return $ length procs
-    return (sum counts, concatMap (traitImplTypeBounds . fst) resolved)
-
-
 -- |Compile the vtable for a trait requirement by resolving it to a trait
 -- implementation. Ordinary impls use their global table directly; partial
 -- impls construct a complete call-local table from their global method
@@ -532,36 +503,227 @@ compileImplVTableArg requested = do
                     ++ show ambiguousReq ++ ": " ++ show candidates
     thisMod <- lift getModuleSpec
     let definingMod = fromMaybe thisMod $ traitImplMod impl
-    vtables <- lift $ getModule modVTables `inModule` definingMod
-    let entry = trustFromJust
-            ("compileImplVTableArg vtable for " ++ show declared) $
-            Map.lookup declared vtables
-    (prefixPrims, template, methodCount, constraints) <- case entry of
-        VTableStandalone _ structID -> do
-            info <- lift $ trustFromJustM
-                ("compileImplVTableArg metadata for " ++ show declared) $
-                lookupConstInfo structID
-            let (methods, bounds) = case info of
-                    VTableInfo{vtableData=m, vtableConstraints=b} -> (m, b)
-                    _ -> shouldnt $ "non-vtable metadata for " ++ show declared
-            return ([], ArgGlobal (GlobalVTable declared) (Representation CPointer),
-                     length methods, bounds)
-        VTableEmbedded host offsetSlots -> do
-            (count, bounds) <- lift $ vtableLayoutInfo declared
-            (prims, tmpl) <- embedVTablePointer host offsetSlots
-            return (prims, tmpl, count, bounds)
-    let requiredConstraints = traitImplConstraintsFor
-            constraints declared requested
-    if List.null requiredConstraints then return (prefixPrims, template) else do
-        compiledConstraints <- mapM compileRequirementVTable requiredConstraints
+        concrete = trustFromJust
+            ("specialising concrete vtable " ++ show declared ++ " for "
+                ++ show (implType requested)) $
+            specialiseTraitImpl declared $ implType requested
+    (entry, methods, components, constraints) <- lift $
+        vtableTemplateInfo declared definingMod
+    let requiredConstraints = requestedConstraints constraints declared requested
+        ground = Set.null $ typeVarSet (implType concrete)
+            `Set.union` typeVarSet (implTrait concrete)
+    if List.null requiredConstraints then case entry of
+        VTableStandalone _ _ ->
+            return ([], ArgGlobal (GlobalVTable declared)
+                (Representation CPointer))
+        VTableEmbedded{embeddedHost=host, embeddedOffset=offsetSlots} ->
+            embedVTablePointer host offsetSlots
+    else if ground then do
+        _ <- lift $ ensureConcreteVTable concrete declared methods
+            components constraints
+        return ([], ArgGlobal (GlobalVTable concrete) (Representation CPointer))
+    else do
+        (prefixPrims, template) <- case entry of
+            VTableStandalone _ _ -> return
+                ([], ArgGlobal (GlobalVTable declared) (Representation CPointer))
+            VTableEmbedded{embeddedHost=host, embeddedOffset=offsetSlots} ->
+                embedVTablePointer host offsetSlots
+        compiledConstraints <- forM requiredConstraints $
+            maybe (return ([], ArgInt 0 $ Representation CPointer))
+                compileRequirementVTable
         resultName <- nextVar $ vtableNamePrefix ++ "runtime"
         let resultOut = ArgVar resultName (Representation CPointer)
                 FlowOut VTable False
             resultIn = resultOut { argVarFlow = FlowIn }
             prim = PrimForeign "lpvm" "make_vtable" [] $
-                [template, ArgInt (fromIntegral methodCount) intType]
+                [template, ArgInt (fromIntegral $ length methods) intType]
                 ++ (snd <$> compiledConstraints) ++ [resultOut]
         return (prefixPrims ++ concatMap fst compiledConstraints ++ [prim], resultIn)
+
+
+-- |Specialise the constraint slots of a trait implementation declaration for a
+-- requested implementation.
+requestedConstraints :: [Maybe VTableConstraint] -> TraitImplSpec -> TraitImplSpec
+                     -> [Maybe TraitImplSpec]
+requestedConstraints constraints declared requested =
+    (specialise <$>) <$> constraints
+  where
+    bindings = trustFromJust
+        ("requesting " ++ show requested ++ " from " ++ show declared) $
+        traitImplBindings declared requested
+    specialise (ty, bound) = TraitImplSpec
+        (substituteTypeVars bindings bound) (substituteTypeVars bindings ty)
+
+
+-- |Return the method template, component layout and constraint slots for a
+-- trait implementation declaration.  There are no constraint slots if the
+-- declaration's own table can be used as it is.  Otherwise, an embedded
+-- implementation's template runs to the end of its host's methods, since its
+-- adapters expect the host's layout, and its constraint slots are the host's.
+vtableTemplateInfo :: TraitImplSpec -> ModSpec
+                   -> Compiler (VTableEntry, [ConstValue], [VTableComponent],
+                                [Maybe VTableConstraint])
+vtableTemplateInfo declared definingMod = do
+    vtables <- getModule modVTables `inModule` definingMod
+    let entryFor spec = trustFromJust
+            ("vtableTemplateInfo vtable for " ++ show spec) $
+            Map.lookup spec vtables
+        entry = entryFor declared
+        standaloneInfo spec = case entryFor spec of
+            VTableStandalone _ structID -> do
+                info <- trustFromJustM
+                    ("vtableTemplateInfo metadata for " ++ show spec) $
+                    lookupConstInfo structID
+                case info of
+                    VTableInfo{vtableData=values, vtableComponents=components,
+                               vtableConstraints=constraints} ->
+                        let methodCount = sum $ vtableComponentMethods <$> components
+                        in return (List.take methodCount values, components, constraints)
+                    _ -> shouldnt $ "non-vtable metadata for " ++ show spec
+            VTableEmbedded{} -> shouldnt $
+                "embedded vtable host is not standalone: " ++ show spec
+    case entry of
+        VTableStandalone{} -> do
+            (methods, components, constraints) <- standaloneInfo declared
+            return (entry, methods, components,
+                    if all groundConstraint constraints then []
+                    else Just <$> constraints)
+        VTableEmbedded{embeddedHost=host, embeddedOffset=offset,
+                       embeddedMethods=methodCount,
+                       embeddedConstraints=constraints} -> do
+            (methods, components, _) <- standaloneInfo host
+            let template = List.drop offset methods
+                selected =
+                    [ component { vtableComponentOffset = offset' }
+                    | component <- components
+                    , let offset' = vtableComponentOffset component - offset
+                    , offset' >= 0 && offset' < methodCount
+                    ]
+            return (entry,
+                    if List.null constraints then List.take methodCount template
+                    else template,
+                    selected, constraints)
+
+
+-- |Materialise and cache a complete, ground vtable in the module using it.
+-- Its method slots come from the selected declaration's template and its
+-- constraint slots are pointers to recursively materialised constant tables.
+ensureConcreteVTable :: TraitImplSpec -> TraitImplSpec
+                     -> [ConstValue] -> [VTableComponent] -> [Maybe VTableConstraint]
+                     -> Compiler StructID
+ensureConcreteVTable concrete declared methods components constraints = do
+    existing <- getModule $ Map.lookup concrete . modVTables
+    case existing of
+        Just (VTableStandalone _ structID) -> return structID
+        Just VTableEmbedded{} ->
+            shouldnt $ "concrete vtable unexpectedly embedded: " ++ show concrete
+        Nothing -> do
+            slots <- mapM (maybe (return $ IntStructMember 0 wordSizeBytes)
+                                 (PointerStructMember <$$> ensureGroundVTable))
+                $ requestedConstraints constraints declared concrete
+            thisMod <- getModuleSpec
+            index <- freshLocalVTableIndex thisMod
+            let specialiseComponent component = component {
+                    vtableComponentSpec = fromMaybe
+                        (vtableComponentSpec component) $
+                        specialiseTraitImpl (vtableComponentSpec component)
+                            (implType concrete) }
+                values = methods ++ slots
+                info = VTableInfo
+                    (wordSizeBytes * length values) values False index concrete
+                    thisMod (specialiseComponent <$> components) []
+            structID <- recordConstStruct info Nothing
+            updateModule $ \mod -> mod { modVTables = Map.insert concrete
+                (VTableStandalone index structID) $ modVTables mod }
+            return structID
+
+
+-- |Ensure the vtable for a ground requirement has an addressable entry in the
+-- current module.  Resolving the requirement here also handles ordinary and
+-- imported implementations.
+ensureGroundVTable :: TraitImplSpec -> Compiler StructID
+ensureGroundVTable requirement = do
+    known <- getModuleImplementationField modKnownTraitImpls
+    let (constraintDecl, constraintImpl) = case resolveTraitImpl requirement known of
+            TraitImplResolved spec owner -> (spec, owner)
+            TraitImplNotFound -> shouldnt $
+                "ensureGroundVTable: no implementation for "
+                    ++ show requirement
+            TraitImplAmbiguous req candidates -> shouldnt $
+                "ensureGroundVTable: ambiguous implementation for "
+                    ++ show req ++ ": " ++ show candidates
+    current <- getModuleSpec
+    let ownerMod = fromMaybe current $ traitImplMod constraintImpl
+        specialised = trustFromJust
+            ("specialising constraint vtable " ++ show constraintDecl) $
+            specialiseTraitImpl constraintDecl $ implType requirement
+    unless (Set.null $ typeVarSet (implType specialised)
+            `Set.union` typeVarSet (implTrait specialised)) $
+        shouldnt $ "non-ground constraint of concrete vtable: "
+            ++ show specialised
+    (constraintEntry, constraintMethods, constraintComponents,
+        constraintBounds) <- vtableTemplateInfo constraintDecl ownerMod
+    if List.null constraintBounds
+        then ensureStandaloneVTable constraintDecl ownerMod constraintEntry
+                constraintMethods constraintComponents
+        else ensureConcreteVTable specialised constraintDecl
+                constraintMethods constraintComponents constraintBounds
+
+
+-- |Ensure an unconstrained dependency has an addressable standalone entry in
+-- the current module. Local standalone tables are reused, imported tables get
+-- an external declaration, and embedded tables are copied into a small local
+-- standalone constant when their address is needed in a constant initializer.
+ensureStandaloneVTable :: TraitImplSpec -> ModSpec -> VTableEntry
+                       -> [ConstValue] -> [VTableComponent] -> Compiler StructID
+ensureStandaloneVTable declared definingMod entry methods components = do
+    thisMod <- getModuleSpec
+    current <- getModule $ Map.lookup declared . modVTables
+    case current of
+        Just (VTableStandalone _ structID) -> return structID
+        _ | definingMod == thisMod -> case entry of
+                VTableStandalone _ structID -> return structID
+                VTableEmbedded{} -> makeLocalCopy thisMod
+          | otherwise -> case entry of
+                VTableStandalone index sourceID -> do
+                    source <- trustFromJustM
+                        ("external vtable metadata for " ++ show declared) $
+                        lookupConstInfo sourceID
+                    external <- case source of
+                        table@VTableInfo{} -> return table { vtableExternal = True }
+                        _ -> shouldnt $ "external dependency is not a vtable: "
+                            ++ show declared
+                    structID <- recordConstStruct external Nothing
+                    updateModule $ \mod -> mod { modVTables = Map.insert declared
+                        (VTableStandalone index structID) $ modVTables mod }
+                    return structID
+                VTableEmbedded{} -> makeLocalCopy thisMod
+  where
+    makeLocalCopy thisMod = do
+        index <- freshLocalVTableIndex thisMod
+        let info = VTableInfo (wordSizeBytes * length methods) methods False
+                index declared thisMod components []
+        structID <- recordConstStruct info Nothing
+        updateModule $ \mod -> mod { modVTables = Map.insert declared
+            (VTableStandalone index structID) $ modVTables mod }
+        return structID
+
+
+freshLocalVTableIndex :: ModSpec -> Compiler Int
+freshLocalVTableIndex thisMod = do
+    entries <- getModule $ Map.elems . modVTables
+    indices <- catMaybes <$> forM entries vtableIndexFor
+    return $ case indices of
+        [] -> 0
+        _ -> maximum indices + 1
+  where
+    vtableIndexFor VTableEmbedded{} = return Nothing
+    vtableIndexFor (VTableStandalone _ structID) = do
+        id <- lookupConstInfo structID
+        case id of
+            Just VTableInfo{vtableMod=owner, vtableIndex=index}
+                | owner == thisMod -> return $ Just index
+            _ -> return Nothing
 
 
 compileFlowArg :: FlowDirection -> Exp -> OptPos -> ClauseComp [PrimArg]
@@ -684,24 +846,111 @@ vtableParamsFor idx bounds =
     [vtableParam i | (i, _) <- zip [idx..] bounds]
 
 
--- |Partition local trait impls into standalone ones and embedded ones
--- mapping each embedded one to (host, word offset to host).
-classifyLocalImpls :: [TraitImplSpec] -> Compiler (Map TraitImplSpec (TraitImplSpec, Int))
+-- |The implementation of one of the traits whose methods a vtable holds.
+data ImplComponent = ImplComponent {
+        componentRequest :: TraitImplSpec,  -- ^The implementation required
+        componentImpl :: TraitImplSpec,     -- ^The declaration resolving it
+        componentProcs :: [ProcSpec],       -- ^The procs implementing its methods
+        componentConstraints :: [(VTableConstraint, VTableConstraint)]
+            -- ^The declaration's constraints, each in terms of the declaration's
+            -- own type variables and then of the vtable's implementation
+    }
+
+
+-- |Resolve the trait of a local implementation and all its prerequisites, in
+-- the order their methods appear in its vtable.
+implComponents :: TraitImplSpec -> Compiler [ImplComponent]
+implComponents ispec = do
+    thisMod <- getModuleSpec
+    knownTraitImpls <- getModuleImplementationField modKnownTraitImpls
+    prerequisites <- traitPrerequisiteLayout $ implTrait ispec
+    forM (implTrait ispec : prerequisites) $ \trait -> do
+        let request = TraitImplSpec trait $ implType ispec
+            (declared, impl) = case resolveTraitImpl request knownTraitImpls of
+                TraitImplResolved spec value -> (spec, value)
+                TraitImplNotFound -> shouldnt $
+                    "missing trait prerequisite implementation " ++ show request
+                TraitImplAmbiguous req candidates -> shouldnt $
+                    "ambiguous trait prerequisite implementation " ++ show req
+                        ++ ": " ++ show candidates
+            bindings = fromMaybe Map.empty $ traitImplBindings declared request
+            inHost = clearTypeVarBounds . substituteTypeVars bindings
+            constraints =
+                [ ((ty, clearTypeVarBounds bound), (inHost ty, inHost bound))
+                | (name, bound) <- traitImplTypeBounds declared
+                , let ty = TypeVariable name Set.empty
+                ]
+        procMap <- getModuleImplementationField modTraitImplProcs
+            `inModule` fromMaybe thisMod (traitImplMod impl)
+        let procs = trustFromJust
+                ("trait implementation procedures for " ++ show declared) $
+                Map.lookup declared procMap
+        return $ ImplComponent request declared procs constraints
+
+
+-- |The constraint slots of a vtable with the specified components.  Every
+-- component's adapters use the same slots after the last method slot, so each
+-- distinct constraint is stored once.
+constraintSlots :: [ImplComponent] -> [VTableConstraint]
+constraintSlots = List.nub . concatMap (List.map snd . componentConstraints)
+
+
+-- |Whether a constraint is the same for every use of the implementation it
+-- belongs to, so that its slot can be filled in the implementation's own table.
+groundConstraint :: VTableConstraint -> Bool
+groundConstraint (ty, bound) =
+    Set.null $ typeVarSet ty `Set.union` typeVarSet bound
+
+
+-- |Find the local trait impls that can share part of another one's vtable,
+-- giving the entry for each.  A host must have the same implementing type,
+-- though the bounds may differ, and must resolve the embedded trait and all its
+-- prerequisites to the same implementations.
+classifyLocalImpls :: [TraitImplSpec] -> Compiler (Map TraitImplSpec VTableEntry)
 classifyLocalImpls localImpls = do
-    layouts <- Map.fromList <$> mapM
-        (\y -> (,) y <$> traitPrerequisiteLayout (implTrait y)) localImpls
-    let embeds y x = x /= y
-            && implType y `sameTraitConstraint` implType x
-            && any (sameTraitConstraint $ implTrait x) (layouts Map.! y)
-        embedders x = [y | y <- localImpls, embeds y x]
-        redundant x = not $ List.null $ embedders x
-        maximalEmbedders x = List.sort [y | y <- embedders x, not (redundant y)]
-    fmap (Map.fromList . catMaybes) $ forM localImpls $ \x ->
-        case maximalEmbedders x of
-            [] -> return Nothing   -- maximal itself, needs standalone compile
-            host:_ -> do
-                offset <- prerequisiteSlotOffset (implTrait host) (implTrait x)
-                return $ Just (x, (host, offset))
+    components <- Map.fromList <$> mapM
+        (\ispec -> (,) ispec <$> implComponents ispec) localImpls
+    let embeddings x =
+            [ (host, entry)
+            | host <- localImpls
+            , host /= x
+            , entry <- maybeToList $
+                embedImpl x (components Map.! x) host (components Map.! host) ]
+        redundant = Set.fromList [x | x <- localImpls, not $ List.null $ embeddings x]
+    return $ Map.fromList
+        [ (x, entry)
+        | x <- localImpls
+        , (_, entry):_ <- [List.sortOn fst
+            [e | e@(host, _) <- embeddings x, host `Set.notMember` redundant]]
+        ]
+
+
+-- |The entry embedding the first implementation in the vtable of the second, if
+-- that is possible.
+embedImpl :: TraitImplSpec -> [ImplComponent] -> TraitImplSpec -> [ImplComponent]
+          -> Maybe VTableEntry
+embedImpl ispec components host hostComponents = do
+    guard $ implType ispec `sameTraitConstraint` implType host
+    -- A table whose constraints are all ground has its own slots filled in, so
+    -- can only be embedded if it has none.
+    guard $ List.null needed || not (all groundConstraint needed)
+    before <- List.find
+        (\n -> (componentImpl <$> List.take (length components)
+                    (List.drop n hostComponents))
+                == (componentImpl <$> components))
+        [1 .. length hostComponents - length components]
+    bindings <- bindTypeVars Map.empty (implType host)
+        (clearTypeVarBounds $ implType ispec)
+    let inImpl (ty, bound) =
+            (substituteTypeVars bindings ty, substituteTypeVars bindings bound)
+        slots = [ if slot `elem` needed then Just slot else Nothing
+                | slot <- inImpl <$> constraintSlots hostComponents ]
+    guard $ all ((`elem` slots) . Just) needed
+    return $ VTableEmbedded host (methodCount $ List.take before hostComponents)
+        (methodCount components) (List.dropWhileEnd isNothing slots)
+  where
+    needed = constraintSlots components
+    methodCount = sum . List.map (length . componentProcs)
 
 
 -- |Compile all locally-defined trait vtables.  This must happen before clause
@@ -716,11 +965,35 @@ compileLocalVTables thisMod = do
     vTables <- Map.fromAscList <$> mapM
         (\(index, ispec) -> do
             entry <- case Map.lookup ispec redundancy of
-                Just (host, offset) -> return $ VTableEmbedded host offset
+                Just embedded -> return embedded
                 Nothing -> uncurry VTableStandalone <$> compileVTable index ispec
             return (ispec, entry))
         (zip [0..] localImpls)
     updateModule (\mod -> mod{ modVTables = Map.union vTables $ modVTables mod })
+    reexitModule
+
+
+-- |Fill in the constraint slots of the current module's vtables whose
+-- constraints are all ground, so that they can be used directly.  The vtables of
+-- every module in the SCC must have been compiled.
+fillGroundVTables :: ModSpec -> Compiler ()
+fillGroundVTables thisMod = do
+    reenterModule thisMod
+    entries <- getModule $ Map.elems . modVTables
+    forM_ [structID | VTableStandalone _ structID <- entries] $ \structID -> do
+        info <- lookupConstInfo structID
+        case info of
+            Just table@VTableInfo{vtableMod=owner, vtableData=methods,
+                                  vtableConstraints=constraints@(_:_)}
+                | owner == thisMod && all groundConstraint constraints -> do
+                    slots <- forM constraints $ \(ty, bound) ->
+                        PointerStructMember <$>
+                            ensureGroundVTable (TraitImplSpec bound ty)
+                    let values = methods ++ slots
+                    replaceConstStruct structID table {
+                        vtableSize = wordSizeBytes * length values,
+                        vtableData = values }
+            _ -> return ()
     reexitModule
 
 
@@ -736,11 +1009,14 @@ compileExternalVTables thisMod = do
             Set.empty
         collectVTable (ArgGlobal (GlobalVTable ispec) _) = modify $ Set.insert ispec
         collectVTable _ = return ()
+    currentVTables <- getModule modVTables
     traitImpls <- Map.map traitImplMod <$> getModuleImplementationField modKnownTraitImpls
-    let addReferenced impls ispec = case Map.lookup ispec traitImpls of
-            Nothing -> shouldnt $ "unknown referenced vtable " ++ show ispec
-            Just Nothing -> impls
-            Just (Just mod) -> Map.insert ispec mod impls
+    let addReferenced impls ispec
+            | Map.member ispec currentVTables = impls
+            | otherwise = case Map.lookup ispec traitImpls of
+                Nothing -> shouldnt $ "unknown referenced vtable " ++ show ispec
+                Just Nothing -> impls
+                Just (Just mod) -> Map.insert ispec mod impls
         externalImpls = Set.foldl' addReferenced Map.empty referenced
     mapM_ (uncurry importVTable) $ Map.toList externalImpls
     reexitModule
@@ -750,32 +1026,24 @@ compileVTable :: Int -> TraitImplSpec -> Compiler (Int, StructID)
 compileVTable index ispec = do
     logMsg Clause $ "Compiling local vtable for trait impl " ++ show ispec
     thisMod <- getModuleSpec
-    knownTraitImpls <- getModuleImplementationField modKnownTraitImpls
-    prerequisites <- traitPrerequisiteLayout $ implTrait ispec
-    let requests = ispec : [TraitImplSpec prerequisite (implType ispec)
-            | prerequisite <- prerequisites]
-        resolve request = case resolveTraitImpl request knownTraitImpls of
-            TraitImplResolved declared impl -> return (request, declared, traitImplMod impl)
-            TraitImplNotFound -> shouldnt $ "missing trait prerequisite implementation " ++ show request
-            TraitImplAmbiguous req candidates -> shouldnt $
-                "ambiguous trait prerequisite implementation " ++ show req ++ ": " ++ show candidates
-    resolved <- mapM resolve requests
-    entries <- forM resolved $ \(request, declared, owner) -> do
-        procMap <- getModuleImplementationField modTraitImplProcs
-            `inModule` fromMaybe thisMod owner
-        let procs = trustFromJust ("trait implementation procedures for " ++ show declared) $
-                Map.lookup declared procMap
-        return (request, declared, procs, traitImplTypeBounds declared)
-    let methodCounts = [length procs | (_,_,procs,_) <- entries]
+    implementations <- implComponents ispec
+    let methodCounts = length . componentProcs <$> implementations
         offsets = init $ scanl (+) 0 methodCounts
         totalMethods = sum methodCounts
-        constraints = concat [bounds | (_,_,_,bounds) <- entries]
-    componentProcs <- forM (zip offsets entries) $ \(offset, (_, declared, procs, _)) ->
-        adaptTraitImplProcs declared constraints (totalMethods - offset) procs
-    let procSpecs' = concat componentProcs
+        constraints = constraintSlots implementations
+    adapters <- forM (zip offsets implementations) $ \(offset, component) -> do
+        -- The word offset of each constraint from the component's first method
+        let slots =
+                [ (own, totalMethods - offset + index)
+                | (own, inHost) <- componentConstraints component
+                , Just index <- [List.elemIndex inHost constraints]
+                ]
+        adaptTraitImplProcs (componentImpl component) slots $
+            componentProcs component
+    let procSpecs' = concat adapters
         components = zipWith3
-            (\offset (request,_,_,_) count -> VTableComponent request offset count)
-            offsets entries methodCounts
+            (VTableComponent . componentRequest)
+            implementations offsets methodCounts
     updateModImplementation $ \imp -> imp {
         modVTableProcs = Map.insert ispec procSpecs' (modVTableProcs imp) }
     let sz = wordSizeBytes * length procSpecs'
@@ -789,24 +1057,24 @@ compileVTable index ispec = do
 -- implementation can have a different ABI from the corresponding abstract
 -- method because abstract type variables use defaultTypeRepresentation.  When
 -- that happens, store a generated adapter in the vtable instead.
-adaptTraitImplProcs :: TraitImplSpec -> [TypeVarBound] -> Int -> [ProcSpec]
+adaptTraitImplProcs :: TraitImplSpec -> [(VTableConstraint, Int)] -> [ProcSpec]
                     -> Compiler [ProcSpec]
-adaptTraitImplProcs ispec@(TraitImplSpec trait typ) constraints constraintBase procSpecs = do
+adaptTraitImplProcs ispec@(TraitImplSpec trait typ) slots procSpecs = do
     absProcs <- List.map fst <$> abstractProcs trait
     unless (sameLength absProcs procSpecs) $
         shouldnt $ "vtable proc count mismatch for " ++ show ispec
             ++ ": abstract procs " ++ show absProcs
             ++ ", implementation procs " ++ show procSpecs
-    zipWithM (adaptTraitImplProc ispec constraints constraintBase) absProcs procSpecs
+    zipWithM (adaptTraitImplProc ispec slots) absProcs procSpecs
 
 
-adaptTraitImplProc :: TraitImplSpec -> [TypeVarBound] -> Int -> ProcSpec -> ProcSpec
+adaptTraitImplProc :: TraitImplSpec -> [(VTableConstraint, Int)] -> ProcSpec -> ProcSpec
                    -> Compiler ProcSpec
-adaptTraitImplProc ispec constraints constraintBase absProcSpec implProcSpec = do
+adaptTraitImplProc ispec slots absProcSpec implProcSpec = do
     absProcDef <- getProcDef absProcSpec
     implProcDef <- getProcDef implProcSpec
     let adapterParams = vtableSlotParams ispec absProcDef
-    generateAdapter ispec constraints constraintBase absProcDef adapterParams
+    generateAdapter ispec slots absProcDef adapterParams
         implProcSpec implProcDef
 
 
@@ -869,9 +1137,9 @@ compileABIParams = concatMap compileABIParam
     outNum flow = if flowsIn flow then 1 else 0
 
 
-generateAdapter :: TraitImplSpec -> [TypeVarBound] -> Int -> ProcDef -> [PrimParam]
+generateAdapter :: TraitImplSpec -> [(VTableConstraint, Int)] -> ProcDef -> [PrimParam]
                 -> ProcSpec -> ProcDef -> Compiler ProcSpec
-generateAdapter ispec constraints constraintBase absProcDef adapterParams implProcSpec implProcDef = do
+generateAdapter ispec slots absProcDef adapterParams implProcSpec implProcDef = do
     adapterMod <- getModuleSpec
     gFlows <- getProcGlobalFlows implProcSpec
     let adapterOrdinaryParams = procOrdinaryABIParams absProcDef
@@ -885,7 +1153,7 @@ generateAdapter ispec constraints constraintBase absProcDef adapterParams implPr
         adapterOrdinaryParams implOrdinaryParams
     let (preCasts, implOrdinaryArgs, postCasts) = unzip3 bridges
     (vtablePrims, implVTableArgs) <-
-        resolveImplVTableArgs ispec constraints constraintBase absProcDef implProcDef adapterParams
+        resolveImplVTableArgs ispec slots absProcDef implProcDef adapterParams
     let implCallArgs = implOrdinaryArgs ++ implVTableArgs
     let adapterName = procName absProcDef ++ adapterNamePostfix
         proto = PrimProto adapterName adapterParams
@@ -970,14 +1238,28 @@ adapterArgBridge idx adapterParam implParam
 
 
 -- |Build the vtable arguments passed from an adapter to its concrete
--- implementation. 
-resolveImplVTableArgs :: TraitImplSpec -> [TypeVarBound] -> Int -> ProcDef -> ProcDef
+-- implementation.  Each is loaded from the constraint slot for the same type
+-- variable and trait, if there is one; otherwise it is one of the adapter's own
+-- vtables.  Slots are word offsets from the dispatch vtable.
+resolveImplVTableArgs :: TraitImplSpec -> [(VTableConstraint, Int)] -> ProcDef -> ProcDef
                   -> [PrimParam] -> Compiler ([Prim], [PrimArg])
-resolveImplVTableArgs (TraitImplSpec trait _) constraints constraintBase absProcDef implProcDef adapterParams = do
-    let (_, prims, args) = List.foldl'
-            vtableArg ([], [], [])
-            (procBoundedTypeParams implProcDef)
-    return (prims, args)
+resolveImplVTableArgs (TraitImplSpec trait typ) slots absProcDef implProcDef adapterParams = do
+    -- The implementation's type variables are unrelated to those of the trait
+    -- impl and the abstract method, so relate them by matching the procs'
+    -- parameters.
+    expected <- traitImplProcProto
+        (TraitImplSpec (renameImplVars trait) (renameImplVars typ)) absProcDef
+    let bindings = List.foldl'
+            (\known (implTy, ty) -> fromMaybe known $ bindTypeVars known implTy ty)
+            Map.empty
+            $ zip (ordinaryParamTypes $ procProto implProcDef)
+                  (ordinaryParamTypes expected)
+        inAdapter = clearTypeVarBounds . substituteTypeVars bindings
+        vtableArg index (name, bound) =
+            constraintArg index (inAdapter $ TypeVariable name Set.empty, inAdapter bound)
+        (prims, args) = unzip $ zipWith vtableArg [0..]
+            $ procBoundedTypeParams implProcDef
+    return (concat prims, args)
   where
     dispatchTraitMod = trustFromJust "resolveImplVTableArgs trait module" $
         typeModule trait
@@ -986,37 +1268,58 @@ resolveImplVTableArgs (TraitImplSpec trait _) constraints constraintBase absProc
     (dispatchParam, forwardedParams) = case vtableParams of
         dispatch:forwarded
             | sameLength forwarded forwardedBounds ->
-                (dispatch, zip forwardedBounds forwarded)
+                (dispatch,
+                 [ ((TypeVariable name Set.empty, clearTypeVarBounds bound), param)
+                 | ((name, bound), param) <- zip forwardedBounds forwarded ])
         _ -> shouldnt "resolveImplVTableArgs: vtable parameter layout mismatch"
     dispatchArg = primParamToArg dispatchParam
-    vtableArg (used, prims, args) bounded@(_, bound)
-        | Just constraintIndex <- List.findIndex
-            (\(index, constraint) -> index `notElem` used
-                && matchesConstraint bounded constraint)
-            (zip [0..] constraints) =
+    renamedSlots =
+        [ ((renameImplVars ty, renameImplVars bound), slot)
+        | ((ty, bound), slot) <- slots ]
+    constraintArg :: Int -> VTableConstraint -> ([Prim], PrimArg)
+    constraintArg index wanted@(_, bound)
+        | Just slot <- findConstraint wanted renamedSlots =
             let name = PrimVarName
-                    (vtableNamePrefix ++ adapterNamePostfix ++ show constraintIndex) 0
+                    (vtableNamePrefix ++ adapterNamePostfix ++ show index) 0
                 out = ArgVar name (Representation CPointer) FlowOut VTable False
                 input = out { argVarFlow = FlowIn }
-                offset = ArgInt (fromIntegral $
-                    (constraintBase + constraintIndex) * wordSizeBytes) intType
+                offset = ArgInt (fromIntegral $ slot * wordSizeBytes) intType
                 size = ArgInt (fromIntegral wordSizeBytes) intType
                 zero = ArgInt 0 intType
                 access = PrimForeign "lpvm" "access" []
                     [setArgType (Representation Pointer) dispatchArg,
                      offset, size, zero, out]
-            in (constraintIndex:used, prims ++ [access], args ++ [input])
-        | isDispatchVTableBound dispatchTraitMod bounded =
-            (used, prims, args ++ [dispatchArg])
-        | otherwise = case List.find
-                (\((_, forwardedBound), _) ->
-                    sameTraitConstraint bound forwardedBound)
-                forwardedParams of
-            Just (_, param) -> (used, prims, args ++ [primParamToArg param])
-            Nothing -> shouldnt $
-                "missing forwarded vtable parameter for bound " ++ show bounded
-    matchesConstraint (_, bound) (_, constraintBound) =
-        sameTraitConstraint bound constraintBound
+            in ([access], input)
+        | Just param <- findConstraint wanted forwardedParams =
+            ([], primParamToArg param)
+        | typeModule bound == Just dispatchTraitMod = ([], dispatchArg)
+        | otherwise = shouldnt $
+            "missing vtable for constraint " ++ show wanted ++ " of "
+                ++ procName implProcDef
+    -- Prefer an exact match over one whose trait has different type variables.
+    findConstraint wanted@(ty, bound) candidates =
+        case List.lookup wanted candidates of
+            Just found -> Just found
+            Nothing -> listToMaybe
+                [ found | ((ty', bound'), found) <- candidates
+                        , ty' == ty && sameTraitConstraint bound' bound ]
+    ordinaryParamTypes proto =
+        [ paramType param | param <- content <$> procProtoParams proto
+                          , paramFlowType param == Ordinary ]
+
+
+-- |Rename the type variables of a trait impl, which are canonical, so that they
+-- can't be confused with those of a proc.
+renameImplVars :: TypeSpec -> TypeSpec
+renameImplVars ty@TypeVariable{typeVariableName=name, typeVariableBounds=bounds} =
+    ty { typeVariableName = RealTypeVar $ specialName2 "impl" $ show name
+       , typeVariableBounds = Set.map renameImplVars bounds }
+renameImplVars ty@TypeSpec{typeParams=params} =
+    ty { typeParams = renameImplVars <$> params }
+renameImplVars ty@HigherOrderType{higherTypeParams=flows} =
+    ty { higherTypeParams =
+            [flow { typeFlowType = renameImplVars $ typeFlowType flow } | flow <- flows] }
+renameImplVars ty = ty
 
 
 -- |A synthetic output parameter carrying the test result

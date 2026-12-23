@@ -11,7 +11,8 @@ AFTER EVERYTHING:
   constants       : 0:: CStringInfo {cstringChars = "int"}
                     1:: VTableInfo {vtableSize = 8, vtableData = [FnPointerStructMember trait_partial_blanket_impl.dbg#adapter<0>], vtableExternal = False, vtableIndex = 0, vtableSpec = wybe.int <: trait_partial_blanket_impl.debug, vtableMod = ["trait_partial_blanket_impl"], vtableConstraints = []}
                     2:: VTableInfo {vtableSize = 8, vtableData = [FnPointerStructMember trait_partial_blanket_impl.show#adapter<0>], vtableExternal = False, vtableIndex = 1, vtableSpec = Type0<:trait_partial_blanket_impl.debug <: trait_partial_blanket_impl.printable, vtableMod = ["trait_partial_blanket_impl"], vtableConstraints = [(Type0,trait_partial_blanket_impl.debug)]}
-                    3:: StructInfo {structSize = 16, structData = [IntStructMember 3 8,PointerStructMember c"int"]}
+                    3:: VTableInfo {vtableSize = 16, vtableData = [FnPointerStructMember trait_partial_blanket_impl.show#adapter<0>,PointerStructMember trait_partial_blanket_impl#constant#1], vtableExternal = False, vtableIndex = 2, vtableSpec = wybe.int <: trait_partial_blanket_impl.printable, vtableMod = ["trait_partial_blanket_impl"], vtableConstraints = []}
+                    4:: StructInfo {structSize = 16, structData = [IntStructMember 3 8,PointerStructMember c"int"]}
   imports         : use trait_partial_blanket_impl.debug
                     use trait_partial_blanket_impl.printable
                     use wybe
@@ -25,8 +26,7 @@ module top-level code > public {semipure} (0 calls)
   AliasPairs: []
   InterestingCallProperties: []
   MultiSpeczDepInfo: [(2,(wybe.string.print<0>,fromList [NonAliasedParamCond 0 []]))]
-    foreign lpvm make_vtable(vtable Type0<:trait_partial_blanket_impl.debug <: trait_partial_blanket_impl.printable:opaque, 1:wybe.int, vtable wybe.int <: trait_partial_blanket_impl.debug:opaque, ?#vtableruntime##0:opaque) @trait_partial_blanket_impl:nn:nn
-    trait_partial_blanket_impl.printable.show<0>(1:wybe.int, ?tmp#0##0:wybe.string, ~#vtableruntime##0:opaque)<{}; {}; {0}> #0 @trait_partial_blanket_impl:nn:nn
+    trait_partial_blanket_impl.printable.show<0>(1:wybe.int, ?tmp#0##0:wybe.string, vtable wybe.int <: trait_partial_blanket_impl.printable:opaque)<{}; {}; {0}> #0 @trait_partial_blanket_impl:nn:nn
     wybe.string.print<0>[410bae77d3](~tmp#0##0:wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #2 @trait_partial_blanket_impl:nn:nn
     foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#2##0:wybe.phantom) @trait_partial_blanket_impl:nn:nn
     foreign c putchar(10:wybe.char, ~tmp#2##0:wybe.phantom, ?tmp#3##0:wybe.phantom) @trait_partial_blanket_impl:nn:nn
@@ -77,30 +77,27 @@ target triple   = ????
 @"trait_partial_blanket_impl#constant#0" = private unnamed_addr constant [ ?? x i8 ] c"int\00", align 8
 @"trait_partial_blanket_impl##vtable#0" = unnamed_addr constant {ptr} { ptr @"trait_partial_blanket_impl#.dbg#adapter<0>" }, align 8
 @"trait_partial_blanket_impl##vtable#1" = unnamed_addr constant {ptr} { ptr @"trait_partial_blanket_impl#.show#adapter<0>" }, align 8
-@"trait_partial_blanket_impl#constant#3" = private unnamed_addr constant {i64, ptr} { i64 3, ptr @"trait_partial_blanket_impl#constant#0" }, align 8
+@"trait_partial_blanket_impl##vtable#2" = unnamed_addr constant {ptr, ptr} { ptr @"trait_partial_blanket_impl#.show#adapter<0>", ptr @"trait_partial_blanket_impl##vtable#0" }, align 8
+@"trait_partial_blanket_impl#constant#4" = private unnamed_addr constant {i64, ptr} { i64 3, ptr @"trait_partial_blanket_impl#constant#0" }, align 8
 
 declare external fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64)
 declare external ccc void @putchar(i8)
 declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
 define external fastcc void @"trait_partial_blanket_impl#.<0>"() {
-  %"#vtableruntime##0" = alloca i8, i64 16, align 8
-  call ccc void @llvm.memcpy.p0.p0.i64(ptr %"#vtableruntime##0", ptr @"trait_partial_blanket_impl##vtable#1", i64 8, i1 0)
-  %"tmp#4##0" = getelementptr inbounds ptr, ptr %"#vtableruntime##0", i64 1
-  store ptr @"trait_partial_blanket_impl##vtable#0", ptr %"tmp#4##0"
-  %"tmp#0##0" = call fastcc i64 @"trait_partial_blanket_impl#.printable#.show<0>"(i64 1, ptr %"#vtableruntime##0")
+  %"tmp#0##0" = tail call fastcc i64 @"trait_partial_blanket_impl#.printable#.show<0>"(i64 1, ptr @"trait_partial_blanket_impl##vtable#2")
   tail call fastcc void @"wybe#.string#.print<0>[410bae77d3]"(i64 %"tmp#0##0")
   call ccc void @putchar(i8 10)
   ret void
 }
 
 define external fastcc i64 @"trait_partial_blanket_impl#.dbg<0>"() {
-  %"tmp#5##0" = ptrtoint ptr @"trait_partial_blanket_impl#constant#3" to i64
+  %"tmp#5##0" = ptrtoint ptr @"trait_partial_blanket_impl#constant#4" to i64
   ret i64 %"tmp#5##0"
 }
 
 define external fastcc i64 @"trait_partial_blanket_impl#.dbg#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
-  %"tmp#1##0" = ptrtoint ptr @"trait_partial_blanket_impl#constant#3" to i64
+  %"tmp#1##0" = ptrtoint ptr @"trait_partial_blanket_impl#constant#4" to i64
   ret i64 %"tmp#1##0"
 }
 
