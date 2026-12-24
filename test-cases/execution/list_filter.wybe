@@ -1,0 +1,26 @@
+# purpose: Test list.filter updates the list in place
+# since  : 0.1
+
+def {test} greater_than_two(x:int) {
+    x > 2
+}
+
+def check(!xs:list(int)) use !io {
+    filter(greater_than_two, !xs)
+    !println(print, xs)
+}
+
+def main() use !io {
+    # Keep some elements, preserving their order
+    ?xs:list(int) = [1, 5, 2, 4, 3]
+    check(!xs)
+    # Filter out every element
+    ?xs:list(int) = [1, 2]
+    check(!xs)
+    # Keep every element
+    ?xs:list(int) = [3, 4]
+    check(!xs)
+    # Empty list
+    ?xs:list(int) = []
+    check(!xs)
+}
