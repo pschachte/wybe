@@ -105,7 +105,7 @@ pub def filter(p:{test}(T), !xs:_(T)) {
     for ?x in xs {
         if { p(x) :: ?out = [x | out] }
     }
-    ?as = reverse(out)
+    ?xs = reverse(out)
 }
 
 
