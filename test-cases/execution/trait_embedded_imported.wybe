@@ -1,7 +1,7 @@
 # A module can use implementations that are embedded in the vtables of an
 # imported module, and concrete ones whose constraints that module filled.
 
-use trait_embedded_imported_support.impls
+use trait_import_support.embedded_impls
 
 type name {
     pub name
