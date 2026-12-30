@@ -106,7 +106,65 @@ abstractProcOrFuncItem = do
     mods <- modifierList >>= parseWith (processProcModifiers keypos "abstract procedure or function declaration")
     (proto, returnType) <- limitedTerm prototypePrecedence >>= parseWith termToPrototype
     ress <- if returnType == AnyType then useResourceFlowSpecs else return []
-    return $ AbstractProcDecl mods proto { procProtoResources = ress } returnType $ Just keypos
+    defaultInlining <- abstractDefaultHeader
+    (proto', returnType', defaultBody) <- case defaultInlining of
+        Nothing -> return (proto, returnType, Nothing)
+        Just _
+            | returnType == AnyType -> do
+                body <- embracedTerm >>= parseWith termToBody
+                return (proto, returnType, Just body)
+            | otherwise ->
+                abstractFuncDefault keypos proto returnType <$> (symbol "=" *> expr)
+    return $ AbstractProcDecl mods proto' { procProtoResources = ress }
+        returnType' (fromMaybe MayInline defaultInlining) defaultBody $ Just keypos
+
+
+-- | Convert the result expression of an abstract function's default into a
+-- procedure body, returning the updated prototype and return type as well.
+-- As for a function definition, a result of the form `?var where ...` specifies
+-- reverse mode:  the result is an input named var, and the body computes the
+-- function's output parameters from it.
+abstractFuncDefault :: SourcePos -> ProcProto -> TypeSpec -> Placed Exp
+                    -> (ProcProto, TypeSpec, Maybe [Placed Stmt])
+abstractFuncDefault _ proto returnType
+        (Placed (Where body (Placed (Var var ParamOut rflow) _)) pos) =
+    (proto { procProtoParams = procProtoParams proto
+                ++ [Placed (Param var returnType ParamIn rflow) pos] },
+     AnyType, Just body)
+abstractFuncDefault keypos proto returnType result =
+    (proto, returnType,
+     Just [maybePlace (ForeignCall "llvm" "move" []
+            [result, varSet outputVariableName `maybePlace` Just keypos])
+            (Just keypos)])
+
+
+-- | Parse what introduces the default body of an abstract procedure, if there
+-- is one, returning the inlining the body's implementation modifiers specify.
+-- The modifiers must start on the same line as the end of the prototype:  a
+-- brace after a separator begins a new top-level statement.  A brace in that
+-- position cannot otherwise follow a prototype, so it commits us to 'default'.
+abstractDefaultHeader :: Parser (Maybe Inlining)
+abstractDefaultHeader =
+    Just <$> (do
+        pos <- tokenPosition <$> lookAhead (leftBracket Brace)
+        inlining <- modifierList >>= parseWith (defaultBodyInlining pos)
+        optional separator *> ident "default" <?> "'default' after modifiers"
+        return inlining)
+    <|> (Just MayInline <$ try (optional separator *> ident "default"))
+    <|> return Nothing
+
+
+-- | Extract the inlining from the modifiers of the default body of an abstract
+-- procedure.  The other modifiers belong to the signature, which the default
+-- body shares with every implementation, so they cannot be specified here.
+defaultBodyInlining :: SourcePos -> [String] -> Either (SourcePos,String) Inlining
+defaultBodyInlining pos names = do
+    mods <- processProcModifiers pos "default implementation" names
+    if mods{modifierInline=MayInline} == defaultProcModifiers
+        then return $ modifierInline mods
+        else syntaxError pos $
+            "Only inlining can be specified for a default implementation. "
+            ++ "Put other modifiers immediately after 'abstract'."
 
 
 -- | Parse a trait 'impl' item

@@ -1,0 +1,7 @@
+# Verify signature modifiers are rejected in front of 'default'.
+
+type scored trait {
+    abstract matches(x:_) {test} default {
+        x = x
+    }
+}

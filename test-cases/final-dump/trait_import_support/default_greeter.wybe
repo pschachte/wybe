@@ -2,6 +2,5 @@
 
 trait
 
-abstract greet(x:T<:_): string
-
-pub def greet(x:_): string = "default greeting"
+abstract greet(x:T<:_): string default = salutation(x)
+abstract salutation(x:T<:_): string default = "default greeting"

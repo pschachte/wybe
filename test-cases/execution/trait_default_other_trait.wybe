@@ -1,0 +1,54 @@
+# A default instantiated for one trait can implement another trait's method,
+# whether that other implementation is in the same module or a later one.  If
+# two traits' defaults collide, an explicit procedure resolves the conflict.
+
+use trait_import_support.default_methods,
+    trait_import_support.default_num,
+    trait_import_support.renderable
+
+# Requires methods without providing them, and has a default that calls one.
+type consumer trait {
+    abstract {test} identical(x:_, y:_)
+    abstract digits(x:_):int
+    abstract described(x:_):int default = digits(x) * 10
+}
+
+type local_num is signed {
+    impl default_methods
+    impl renderable
+    impl consumer
+    pub def size(x:_):int = foreign lpvm cast(x)
+    pub def {test} is_big(x:_) { size(x) > 100 }
+}
+
+impl default_num <: {renderable, consumer}
+
+def show(x:T<:{renderable, consumer}, y:T) use !io {
+    !println(renderable.render(x))
+    if { consumer.identical(x, y) :: !println("same") | else :: !println("different") }
+    !println(consumer.digits(x))
+    !println(consumer.described(x))
+}
+
+!show(1:local_num, 1:local_num)
+!show(12:local_num, 2:local_num)
+!show(1:default_num, 1:default_num)
+!show(12:default_num, 2:default_num)
+
+type first trait {
+    abstract label(x:_):int default = 1
+}
+
+type second trait {
+    abstract label(x:_):int default = 2
+}
+
+type both {
+    pub constructor both(v:int)
+    impl first
+    impl second
+    pub def label(x:_):int = 3 + v(x)
+}
+
+!println(first.label(both(0)))
+!println(second.label(both(1)))

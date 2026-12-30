@@ -1,0 +1,9 @@
+# A default cannot collide with an imported default from another trait either.
+
+use trait_import_support.default_silent
+
+type second trait {
+    abstract greet(x:_): string default = "second"
+}
+
+impl default_silent <: second

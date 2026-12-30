@@ -1,0 +1,2 @@
+Error detected during checking trait method declarations in module(s) trait_error_detached_default, trait_error_detached_default.printable
+final-dump/trait_error_detached_default.wybe:5:9: Concrete procedure label duplicates an abstract trait method; attach its body with `default` on the abstract declaration instead

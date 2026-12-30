@@ -1,0 +1,5 @@
+# Verify implementation modifiers must introduce a default body.
+
+type scored trait {
+    abstract score(x:_):int {inline}
+}

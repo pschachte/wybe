@@ -2007,10 +2007,11 @@ Missing or ambiguous prerequisite implementations are compile-time errors.
 
 ### Default trait implementations
 
-A trait may give an abstract procedure or function a default implementation by
-declaring a public concrete procedure or function in the trait module with the
-same signature.  Types implementing the trait use that default unless their
-implementation module supplies its own matching procedure/function. 
+A trait may attach a default implementation to an abstract procedure
+or function.  Types implementing the trait instantiate a public copy of that
+default unless their implementation module supplies its own matching
+procedure/function.  The default template itself is not a callable procedure
+in the trait module.
 
 For example, the formattable trait can provide a generic default for fmt:
 
@@ -2018,10 +2019,27 @@ For example, the formattable trait can provide a generic default for fmt:
 # formattable.wybe
 trait
 
-abstract fmt(x:_): string
-
-pub def fmt(x:_): string = "<value>"
+abstract fmt(x:_): string default = "<value>"
 ```
+
+Procedure defaults use a braced body:
+
+```
+abstract print(x:_) use !io default {
+    !println(fmt(x))
+}
+```
+
+The copies of a default can be given an `inline` or `noinline` modifier, between
+the declaration and the `default` keyword, on the same line as the end of the
+declaration:
+
+```
+abstract {test} longer(x:_, y:int) {inline} default { length(x) > y }
+```
+
+Other modifiers, such as `test`, are part of the declaration that every
+implementation shares, so they can only follow the `abstract` keyword.
 
 The existing dog type provides its own implementation, which overrides the
 default:

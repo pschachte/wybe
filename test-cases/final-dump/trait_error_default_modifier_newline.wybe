@@ -1,0 +1,6 @@
+# Verify a brace on a new line isn't taken for modifiers of the abstract
+# procedure before it:  it is an ordinary statement, as is what follows it.
+
+abstract score(x:int):int
+{inline}
+default = 1

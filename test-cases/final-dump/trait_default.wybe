@@ -6,3 +6,4 @@ use trait_import_support.default_greeter,
 def greet_through_trait(x:default_greeter): string = greet(x)
 
 !println(greet_through_trait(trait_default_silent))
+!println(trait_import_support.default_silent.greet(trait_default_silent))

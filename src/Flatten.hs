@@ -75,7 +75,6 @@ flattenProcBody pd _ = do
 
     let body = case procImpln pd of
                 ProcDefSrc body -> body
-                ProcDefAbstract -> []
                 impl -> shouldnt $ "flattenProcBody ProcDefPrim " ++ show impl
         detism = procDetism pd
         inlining = procInlining pd

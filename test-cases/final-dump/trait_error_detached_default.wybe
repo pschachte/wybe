@@ -1,0 +1,8 @@
+# Reject a concrete trait procedure that duplicates an abstract method.
+
+type printable trait {
+    abstract label(x:T<:_): string
+    pub def label(x:T<:_): string = "detached"
+}
+
+impl int <: printable

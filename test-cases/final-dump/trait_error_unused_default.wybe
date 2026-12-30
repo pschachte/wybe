@@ -1,0 +1,5 @@
+# An attached default is checked even when the trait has no implementation.
+
+trait
+
+abstract broken(x:T<:_): int default = "not an int"

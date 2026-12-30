@@ -1,0 +1,290 @@
+======================================================================
+AFTER EVERYTHING:
+
+
+--------------------------------------------------
+ Module trait_default_inlining
+  representation  : (not a type)
+  public submods  : 
+  public resources: 
+  public procs    : trait_default_inlining.<0>
+                    trait_default_inlining.always_inlined<0>
+                    trait_default_inlining.never_inlined<0>
+                    trait_default_inlining.positive<0>
+                    trait_default_inlining.report<0>
+  constants       : 0:: CStringInfo {cstringChars = "positive"}
+                    1:: CStringInfo {cstringChars = "not positive"}
+                    2:: VTableInfo {vtableSize = 32, vtableData = [FnPointerStructMember trait_default_inlining.never_inlined#adapter<0>,FnPointerStructMember trait_default_inlining.always_inlined#adapter<0>,FnPointerStructMember trait_default_inlining.report#adapter<0>,FnPointerStructMember trait_default_inlining.positive#adapter<0>], vtableExternal = False, vtableIndex = 0, vtableSpec = wybe.int <: trait_default_inlining.scored, vtableMod = ["trait_default_inlining"], vtableConstraints = []}
+                    3:: StructInfo {structSize = 16, structData = [IntStructMember 8 8,PointerStructMember c"positive"]}
+  imports         : use trait_default_inlining.scored
+                    use wybe
+  resources       : 
+  submodules      : trait_default_inlining.scored
+  procs           : 
+
+module top-level code > public {semipure} (0 calls)
+0: trait_default_inlining.<0>
+()<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    trait_default_inlining.never_inlined<0>(_:wybe.int, ?tmp#0##0:wybe.int) #0 @trait_default_inlining:nn:nn
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#6##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c print_int(~tmp#0##0:wybe.int, ~%tmp#6##0:wybe.phantom, ?%tmp#7##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#7##0:wybe.phantom, ?tmp#8##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c print_int(41:wybe.int, ~tmp#8##0:wybe.phantom, ?%tmp#14##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#14##0:wybe.phantom, ?tmp#15##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c print_int(42:wybe.int, ~tmp#15##0:wybe.phantom, ?%tmp#18##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#18##0:wybe.phantom, ?tmp#19##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign lpvm store(~%tmp#19##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_default_inlining:nn:nn
+    wybe.string.print<0>("positive":wybe.string)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #10 @trait_default_inlining:nn:nn
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#27##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#27##0:wybe.phantom, ?tmp#28##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign lpvm store(~%tmp#28##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_default_inlining:nn:nn
+
+
+proc always_inlined > public {inline} (4 calls)
+0: trait_default_inlining.always_inlined<0>
+always_inlined([x##0:wybe.int], y##0:wybe.int, ?#result##0:wybe.int)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm icmp_sgt(y##0:wybe.int, 0:wybe.int, ?tmp#1##0:wybe.bool) @trait_default_inlining:nn:nn
+    case ~tmp#1##0:wybe.bool of
+    0:
+        foreign llvm move(0:wybe.int, ?#result##0:wybe.int) @trait_default_inlining:nn:nn
+
+    1:
+        foreign llvm move(~y##0:wybe.int, ?#result##0:wybe.int) @trait_default_inlining:nn:nn
+
+
+
+proc always_inlined#adapter > {noinline} (0 calls)
+0: trait_default_inlining.always_inlined#adapter<0>
+always_inlined#adapter(x##0:Type0<:trait_default_inlining.scored, y##0:wybe.int, ?#result##0:wybe.int, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm icmp_sgt(y##0:wybe.int, 0:wybe.int, ?tmp#2##0:wybe.bool) @trait_default_inlining:nn:nn
+    case ~tmp#2##0:wybe.bool of
+    0:
+        foreign llvm move(0:wybe.int, ?#result##0:wybe.int) @trait_default_inlining:nn:nn
+
+    1:
+        foreign llvm move(~y##0:wybe.int, ?#result##0:wybe.int) @trait_default_inlining:nn:nn
+
+
+
+proc never_inlined > public {noinline} (4 calls)
+0: trait_default_inlining.never_inlined<0>
+never_inlined([x##0:wybe.int], ?#result##0:wybe.int)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm move(1:wybe.int, ?#result##0:wybe.int) @trait_default_inlining:nn:nn
+
+
+proc never_inlined#adapter > {noinline} (0 calls)
+0: trait_default_inlining.never_inlined#adapter<0>
+never_inlined#adapter(x##0:Type0<:trait_default_inlining.scored, ?#result##0:wybe.int, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    trait_default_inlining.never_inlined<0>(_:wybe.int, ?#result##0:wybe.int) #0
+
+
+proc positive > public {inline} (4 calls)
+0: trait_default_inlining.positive<0>
+positive([x##0:wybe.int], y##0:wybe.int, ?#success##0:wybe.bool)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm icmp_sgt(~y##0:wybe.int, 0:wybe.int, ?#success##0:wybe.bool) @trait_default_inlining:nn:nn
+
+
+proc positive#adapter > {noinline} (0 calls)
+0: trait_default_inlining.positive#adapter<0>
+positive#adapter(x##0:Type0<:trait_default_inlining.scored, y##0:wybe.int, ?#success##0:wybe.bool, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign llvm icmp_sgt(~y##0:wybe.int, 0:wybe.int, ?#success##0:wybe.bool) @trait_default_inlining:nn:nn
+
+
+proc report > public {inline} (4 calls)
+0: trait_default_inlining.report<0>
+report([x##0:wybe.int])<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#1##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c print_int(42:wybe.int, ~%tmp#1##0:wybe.phantom, ?%tmp#2##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#2##0:wybe.phantom, ?tmp#3##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign lpvm store(~%tmp#3##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_default_inlining:nn:nn
+
+
+proc report#adapter > {noinline} (0 calls)
+0: trait_default_inlining.report#adapter<0>
+report#adapter(x##0:Type0<:trait_default_inlining.scored, #vtable##0:opaque)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    foreign lpvm load(<<wybe.io.io>>:wybe.phantom, ?%tmp#1##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c print_int(42:wybe.int, ~%tmp#1##0:wybe.phantom, ?%tmp#2##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign c putchar(10:wybe.char, ~tmp#2##0:wybe.phantom, ?tmp#3##0:wybe.phantom) @trait_default_inlining:nn:nn
+    foreign lpvm store(~%tmp#3##0:wybe.phantom, <<wybe.io.io>>:wybe.phantom) @trait_default_inlining:nn:nn
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_default_inlining'
+
+source_filename = "!ROOT!/final-dump/trait_default_inlining.wybe"
+target triple   = ????
+
+@"trait_default_inlining#constant#0" = private unnamed_addr constant [ ?? x i8 ] c"positive\00", align 8
+@"trait_default_inlining##vtable#0" = unnamed_addr constant {ptr, ptr, ptr, ptr} { ptr @"trait_default_inlining#.never_inlined#adapter<0>", ptr @"trait_default_inlining#.always_inlined#adapter<0>", ptr @"trait_default_inlining#.report#adapter<0>", ptr @"trait_default_inlining#.positive#adapter<0>" }, align 8
+@"trait_default_inlining#constant#3" = private unnamed_addr constant {i64, ptr} { i64 8, ptr @"trait_default_inlining#constant#0" }, align 8
+
+declare external fastcc void @"wybe#.string#.print<0>"(i64)
+declare external ccc void @print_int(i64)
+declare external ccc void @putchar(i8)
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc void @"trait_default_inlining#.<0>"() {
+  %"tmp#0##0" = tail call fastcc i64 @"trait_default_inlining#.never_inlined<0>"()
+  call ccc void @print_int(i64 %"tmp#0##0")
+  call ccc void @putchar(i8 10)
+  call ccc void @print_int(i64 41)
+  call ccc void @putchar(i8 10)
+  call ccc void @print_int(i64 42)
+  call ccc void @putchar(i8 10)
+  tail call fastcc void @"wybe#.string#.print<0>"(i64 ptrtoint( ptr @"trait_default_inlining#constant#3" to i64 ))
+  call ccc void @putchar(i8 10)
+  ret void
+}
+
+define external fastcc i64 @"trait_default_inlining#.always_inlined<0>"(i64 %"y##0") {
+  %"tmp#1##0" = icmp sgt i64 %"y##0", 0
+  br i1 %"tmp#1##0", label %if.then.0, label %if.else.0
+if.then.0:
+  ret i64 %"y##0"
+if.else.0:
+  ret i64 0
+}
+
+define external fastcc i64 @"trait_default_inlining#.always_inlined#adapter<0>"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0") {
+  %"tmp#2##0" = icmp sgt i64 %"y##0", 0
+  br i1 %"tmp#2##0", label %if.then.0, label %if.else.0
+if.then.0:
+  ret i64 %"y##0"
+if.else.0:
+  ret i64 0
+}
+
+define external fastcc i64 @"trait_default_inlining#.never_inlined<0>"() {
+  ret i64 1
+}
+
+define external fastcc i64 @"trait_default_inlining#.never_inlined#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = tail call fastcc i64 @"trait_default_inlining#.never_inlined<0>"()
+  ret i64 %"tmp#0##0"
+}
+
+define external fastcc i1 @"trait_default_inlining#.positive<0>"(i64 %"y##0") {
+  %"tmp#3##0" = icmp sgt i64 %"y##0", 0
+  ret i1 %"tmp#3##0"
+}
+
+define external fastcc i1 @"trait_default_inlining#.positive#adapter<0>"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0") {
+  %"tmp#2##0" = icmp sgt i64 %"y##0", 0
+  ret i1 %"tmp#2##0"
+}
+
+define external fastcc void @"trait_default_inlining#.report<0>"() {
+  call ccc void @print_int(i64 42)
+  call ccc void @putchar(i8 10)
+  ret void
+}
+
+define external fastcc void @"trait_default_inlining#.report#adapter<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  call ccc void @print_int(i64 42)
+  call ccc void @putchar(i8 10)
+  ret void
+}
+
+--------------------------------------------------
+ Module trait_default_inlining.scored
+  representation  : (not yet known)
+  public submods  : 
+  public resources: 
+  public procs    : trait_default_inlining.scored.always_inlined<0>
+                    trait_default_inlining.scored.never_inlined<0>
+                    trait_default_inlining.scored.positive<0>
+                    trait_default_inlining.scored.report<0>
+  constants       : 
+  imports         : use trait_default_inlining
+                    use wybe
+  resources       : 
+  procs           : 
+
+proc always_inlined > public abstract {inline} (0 calls)
+0: trait_default_inlining.scored.always_inlined<0>
+always_inlined(x##0:Type0<:trait_default_inlining.scored <{}; {}; {0}>, y##0:wybe.int, ?#result##0:wybe.int, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@1(~x##0:Type0<:trait_default_inlining.scored, ~y##0:wybe.int, ?#result##0:wybe.int, ~#vtable##0:opaque) #0
+
+
+proc never_inlined > public abstract {inline} (0 calls)
+0: trait_default_inlining.scored.never_inlined<0>
+never_inlined(x##0:Type0<:trait_default_inlining.scored <{}; {}; {0}>, ?#result##0:wybe.int, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@0(~x##0:Type0<:trait_default_inlining.scored, ?#result##0:wybe.int, ~#vtable##0:opaque) #0
+
+
+proc positive > public abstract {inline} (0 calls)
+0: trait_default_inlining.scored.positive<0>
+positive(x##0:Type0<:trait_default_inlining.scored <{}; {}; {0}>, y##0:wybe.int, ?#success##0:wybe.bool, #vtable##0:opaque)<{}; {}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@3(~x##0:Type0<:trait_default_inlining.scored, ~y##0:wybe.int, ?#success##0:wybe.bool, ~#vtable##0:opaque) #0
+
+
+proc report > public abstract {inline} (0 calls)
+0: trait_default_inlining.scored.report<0>
+report(x##0:Type0<:trait_default_inlining.scored <{}; {}; {0}>, #vtable##0:opaque)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}>:
+  AliasPairs: []
+  InterestingCallProperties: []
+    ~#vtable##0:opaque@2(~x##0:Type0<:trait_default_inlining.scored, ~#vtable##0:opaque)<{<<wybe.io.io>>}; {<<wybe.io.io>>}; {}> #0
+
+  LLVM code       :
+
+;; FILE GENERATED BY wybemk XXX
+; ModuleID = 'trait_default_inlining.scored'
+
+source_filename = "!ROOT!/final-dump/trait_default_inlining.wybe"
+target triple   = ????
+
+
+declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+define external fastcc i64 @"trait_default_inlining#.scored#.always_inlined<0>"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 1
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0")
+  ret i64 %"tmp#2##0"
+}
+
+define external fastcc i64 @"trait_default_inlining#.scored#.never_inlined<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 0
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
+  ret i64 %"tmp#2##0"
+}
+
+define external fastcc i1 @"trait_default_inlining#.scored#.positive<0>"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 3
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  %"tmp#2##0" = tail call fastcc i1 %"tmp#1##0"(i64 %"x##0", i64 %"y##0", ptr %"#vtable##0")
+  ret i1 %"tmp#2##0"
+}
+
+define external fastcc void @"trait_default_inlining#.scored#.report<0>"(i64 %"x##0", ptr %"#vtable##0") {
+  %"tmp#0##0" = getelementptr inbounds ptr, ptr %"#vtable##0", i64 2
+  %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
+  tail call fastcc void %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
+  ret void
+}

@@ -1,0 +1,9 @@
+# Implementing a trait doesn't require importing the types its methods mention.
+
+use trait_import_support.default_num
+
+?n = 12:default_num
+!println(render(n))
+!println(digits(n))
+if { same_size(n, 12:default_num) :: !println("same") | else :: !println("different") }
+if { is_big(n) :: !println("big") | else :: !println("not big") }

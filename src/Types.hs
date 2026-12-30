@@ -9,7 +9,8 @@
 {-# LANGUAGE FlexibleContexts #-}
 
 -- |Support for type checking/inference.
-module Types (validateModExportTypes, typeCheckModSCC, canonicalise) where
+module Types (validateModExportTypes, validateTraitMethodDeclarations,
+              typeCheckTraitDefaults, typeCheckModSCC) where
 
 
 import           AST
@@ -32,6 +33,7 @@ import           Data.Functor        ((<&>))
 import           Data.Function       (on)
 import           Options             (LogSelection (Types))
 import           Resources
+import           Flatten             (flattenProcBody)
 import           Util
 import           Config
 import           Snippets
@@ -360,10 +362,11 @@ typeCheckModSCC scc = do
     logTypes $ "**** Type checking modules " ++ showModSpecs scc
 
     procs <- concat <$> mapM modProcsDefs scc
+    let procs' = List.map (second (List.filter (not . isInstantiatedDefaultProc))) procs
     let unresolved = [(spec, spec,
               Set.elems $ Set.unions
               $ List.map (localBodyProcs . procImpln) procDefs)
-             | (spec,procDefs) <- procs]
+             | (spec,procDefs) <- procs']
     resolutions <- mapM (resolveCalls $ Set.fromList scc) unresolved
     let ordered = stronglyConnComp resolutions
     logTypes $ "**** Strongly connected components:\n" ++
@@ -377,11 +380,79 @@ typeCheckModSCC scc = do
         (procErrs ++ traitErrs ++ importedTraitErrs)
 
 
+-- |Reject concrete procedures in a trait module that duplicate an abstract
+-- method. Such bodies must be attached to the abstract declaration.
+validateTraitMethodDeclarations :: ModSpec -> Compiler ()
+validateTraitMethodDeclarations modspec = do
+    trait <- getModule modTrait `inModule` modspec
+    unless (isNothing trait) $ do
+        defs <- concat . Map.elems <$> getModuleImplementationField modProcs
+            `inModule` modspec
+        let abstracts = List.filter (isJust . procAbstract) defs
+            concrete = List.filter (\def ->
+                isNothing (procAbstract def) && not (isInstantiatedDefaultProc def)) defs
+            duplicates def abstract = procName def == procName abstract
+                && matchProcSignatures def abstract
+            conflicts = List.filter (\def -> any (duplicates def) abstracts) concrete
+        forM_ conflicts $ \def ->
+                message Error
+                    ("Concrete procedure " ++ procName def
+                    ++ " duplicates an abstract trait method; attach its body "
+                    ++ "with `default` on the abstract declaration instead")
+                    (procPos def)
+
+
 -- |Return the module, name, and defn of all procs in the specified module
 modProcsDefs :: ModSpec -> Compiler [(RoughProcSpec,[ProcDef])]
 modProcsDefs mod =
     List.map (first (RoughProc mod)) <$>
     (getModuleImplementationField (Map.toList . modProcs) `inModule` mod)
+
+
+-- |Typecheck attached default bodies once, in the lexical context of the
+-- trait that declares them.
+typeCheckTraitDefaults :: ModSpec -> Compiler ()
+typeCheckTraitDefaults modspec = do
+    reenterModule modspec
+    procs <- getModuleImplementationField (Map.toAscList . modProcs)
+    checked <- mapM checkNamedProcs procs
+    updateImplementation $ \imp -> imp { modProcs = Map.fromAscList checked }
+    reexitModule
+  where
+    checkNamedProcs (name, defs) =
+        (name,) <$> zipWithM checkTemplate [0..] defs
+
+    checkTemplate procID abstract =
+        case procAbstract abstract >>= absProcDefault of
+          Nothing -> return abstract
+          Just body -> do
+            -- Check this as a real body so all outputs and resources must be
+            -- produced, while retaining the abstract prototype and its trait
+            -- bounds as the generic checking environment.
+            let source = abstract {
+                    procImpln = ProcDefSrc body,
+                    procAbstract = Nothing,
+                    procVis = Private }
+            flattened <- flattenProcBody source procID
+            (typed, errs) <- checkUntilStable flattened
+            mapM_ (queueMessage . typeErrorMessage) errs
+            let typedBody = case procImpln typed of
+                    ProcDefSrc stmts -> stmts
+                    _ -> shouldnt "typeCheckTraitDefaults: non-source body"
+            let info = trustFromJust "typeCheckTraitDefaults" $
+                    procAbstract abstract
+            return abstract {
+                procAbstract = Just info {
+                    absProcDefault = Just typedBody,
+                    absProcDefaultTmpCount = procTmpCount typed } }
+
+    checkUntilStable def = do
+        ((def', again), typing) <- runStateT (typecheckProcDecl' def)
+            $ initTyping def modspec
+        let errs = typingErrs typing
+        if again && List.null errs
+            then checkUntilStable def'
+            else return (def', errs)
 
 
 -- |Work out all the possible resolutions of all the calls in dependency triple.
@@ -544,6 +615,8 @@ data TypeError = ReasonMessage Message
                    -- ^Trait implementation lacks a matching concrete proc
                | ReasonMultipleTraitImpl TraitImplSpec ProcName OptPos
                    -- ^Multiple concrete procs exist for a trait implementation
+               | ReasonConflictingTraitDefaults TraitImplSpec ProcName OptPos
+                   -- ^Several traits' defaults could implement a method
                | ReasonAmbiguousTraitImpl TraitImplSpec [TraitImplSpec] OptPos
                    -- ^Several equally-specific trait implementations apply
                | ReasonTraitPrerequisiteMissing TraitImplSpec TraitImplSpec OptPos
@@ -763,6 +836,8 @@ typeErrorMessage (ReasonMultipleTraitImpl (TraitImplSpec trait typ) name pos) =
         ++ " for type " ++ show typ
         ++ ": multiple implementations of "
         ++ showProcName name
+typeErrorMessage (ReasonConflictingTraitDefaults ispec name pos) =
+    Message Error pos $ conflictingTraitDefaults name ispec
 typeErrorMessage (ReasonAmbiguousTraitImpl requested candidates pos) =
     Message Error pos $
         "Ambiguous trait implementation for " ++ show requested
@@ -899,6 +974,7 @@ typeErrorPos (ReasonWrongTraitParam _ pos) = pos
 typeErrorPos (ReasonNotATrait _ pos) = pos
 typeErrorPos (ReasonTraitImplMissing _ _ _ pos) = pos
 typeErrorPos (ReasonMultipleTraitImpl _ _ pos) = pos
+typeErrorPos (ReasonConflictingTraitDefaults _ _ pos) = pos
 typeErrorPos (ReasonAmbiguousTraitImpl _ _ pos) = pos
 typeErrorPos (ReasonTraitPrerequisiteMissing _ _ pos) = pos
 typeErrorPos (ReasonTraitPrerequisiteAmbiguous _ _ _ pos) = pos
@@ -1305,7 +1381,6 @@ typeErrors errs = do
 localBodyProcs :: ProcImpln -> Set RoughProcSpec
 localBodyProcs (ProcDefSrc body) =
     foldStmts localCalls (const . const) Set.empty body
-localBodyProcs ProcDefAbstract = Set.empty
 localBodyProcs ProcDefPrim{} =
     shouldnt "Type checking compiled code"
 
@@ -1521,12 +1596,20 @@ typecheckTraitImplProc pos ispec absProcSpec absProcDef = do
     knownProcs <- getModuleImplementationField modKnownProcs
     let name = procName absProcDef
         procSpecs = Set.toList $ Map.findWithDefault Set.empty name knownProcs
-    implProcSpecs <- filterM (fmap (isNothing . procAbstract) . getProcDef) procSpecs
-    results <- mapM (matchTraitImplProc ispec absProcSpec absProcDef) implProcSpecs
+    concrete <- filterM (fmap (isNothing . procAbstract) . getProcDef) procSpecs
+    concreteDefs <- mapM getProcDef concrete
+    let visible = preferExplicitTraitImpl $ zip concrete concreteDefs
+    results <- mapM (matchTraitImplProc ispec absProcSpec absProcDef . fst) visible
     let (mismatches, matches) = partitionEithers results
     let preferredMatches = List.filter ((== thisMod) . procSpecMod) matches
         matches' = if List.null preferredMatches then matches else preferredMatches
+        -- One default can implement several traits' methods, but if several
+        -- could, only an explicit procedure can say which is meant.
+        matchedDefaults = [spec | (spec, def) <- visible,
+            spec `elem` matches, isInstantiatedDefaultProc def]
     return $ case matches' of
+        _ | length matchedDefaults > 1 ->
+            Err [ReasonConflictingTraitDefaults ispec name pos]
         [match] -> OK match
         []      -> Err [ReasonTraitImplMissing ispec name mismatches pos]
         _       -> Err [ReasonMultipleTraitImpl ispec name pos]
@@ -1563,11 +1646,8 @@ matchTraitImplProc' absProcSpec absProcDef implProcSpec implProcDef = do
         hasBang = fiNeedsResBang absInfo
     typesMatch <- matchTraitImplTypes
         absProcDef implProcDef absInfo' implInfo'
-    -- A default method is declared against the unspecialised trait type and
-    -- is intentionally instantiated separately for each implementation.
-    defaultImpl <- lift $ isDefaultTraitImpl implInfo
     result <- if matchTraitImplHeaders absInfo' implInfo'
-                    && (typesMatch || defaultImpl)
+                    && typesMatch
         then matchTypes (procName absProcDef) (procName implProcDef) pos hasBang
             (fiTypes absInfo) (fiFlows absInfo) implInfo
         else do
@@ -2149,11 +2229,18 @@ callInfos vars pstmt = do
                  in return $ StmtTypings pstmt $ [HigherInfo var | couldBeHigher]
                                               ++ [TestInfo var | couldBeTest]
             else do
+                def <- gets tyProcDef
                 procs <- case procId of
-                    Nothing  -> lift $ callTargets m name
+                    Nothing  -> lift $ case procVariant def of
+                        InstantiatedDefaultProc _ traitMod -> do
+                            actual <- callTargets m name
+                            lexical <- callTargets m name `inModule` traitMod
+                            return $ List.nub $ actual ++ lexical
+                        _ -> callTargets m name
                     Just pid -> return [ProcSpec m name pid generalVersion]
                 defs <- lift $ mapM getProcDef procs
-                firstInfos <- zipWithM firstInfo defs procs
+                let visible = preferExplicitTraitImpl $ zip procs defs
+                firstInfos <- mapM (uncurry $ flip firstInfo) visible
                 let flows = flattenedExpFlow . content <$> args
                 let partialInfos = List.map (fst . procToPartial flows resful) firstInfos
                 let moveInfo = if List.null m && name == "="
@@ -2948,44 +3035,16 @@ exactModeMatch _ TestInfo{} = True
 exactModeMatch _ MoveInfo{} = True
 
 
--- |Return true if this is a concrete proc in a trait module with a matching
--- abstract proc, making it a default trait implementation
-isDefaultTraitImpl :: CallInfo -> Compiler Bool
-isDefaultTraitImpl FirstInfo{fiProc=pspec} = do
-    let modspec = procSpecMod pspec
-        name = procSpecName pspec
-    trait <- getModule modTrait `inModule` modspec
-    if isNothing trait
-        then return False
-        else do
-            def <- getProcDef pspec
-            defs <- getModuleImplementationField
-                        (Map.findWithDefault [] name . modProcs)
-                        `inModule` modspec
-            return $ isNothing (procAbstract def)
-                && any (\candidate ->
-                    isJust (procAbstract candidate)
-                    && matchProcSignatures def candidate) defs
-isDefaultTraitImpl _ = return False
-
-
--- |Return true if two proc definitions have alpha-equivalent signatures
-matchProcSignatures :: ProcDef -> ProcDef -> Bool
-matchProcSignatures left right =
-    canonicalTypes left == canonicalTypes right
-    && paramFlows left == paramFlows right
-    && paramFlowTypes left == paramFlowTypes right
-    && procProtoResources (procProto left)
-        == procProtoResources (procProto right)
-    && procDetism left == procDetism right
-    && procImpurity left == procImpurity right
+-- |An explicit procedure with the same signature shadows a generated default
+-- in ordinary overload resolution.
+preferExplicitTraitImpl :: [(ProcSpec, ProcDef)] -> [(ProcSpec, ProcDef)]
+preferExplicitTraitImpl candidates = List.filter keep candidates
   where
-    params = List.map content . procProtoParams . procProto
-    canonicalTypes def =
-        fst $ canonicalise 0 (typeVarBoundDict $ procBoundedTypeParams def)
-            $ List.map paramType $ params def
-    paramFlows def = List.map paramFlow $ params def
-    paramFlowTypes def = List.map paramFlowType $ params def
+    explicit = [def | (_, def) <- candidates, not $ isInstantiatedDefaultProc def]
+    keep (_, def)
+        | isInstantiatedDefaultProc def =
+            not $ any (matchProcSignatures def) explicit
+        | otherwise = True
 
 
 -- |Return true if every param type in the first @CallInfo@ is strictly more general
@@ -3192,9 +3251,7 @@ modecheckStmt final
     -- Find arg types and expand type variables
     (args', argStmts) <- modeCheckExps args
     assignedVars <- getsTy (Map.keysSet . typingDict)
-    infos <- lift $ do
-        callInfos' <- typingInfos <$> callInfos assignedVars (maybePlace stmt pos)
-        filterM (fmap not . lift . isDefaultTraitImpl) callInfos'
+    infos <- lift $ typingInfos <$> callInfos assignedVars (maybePlace stmt pos)
     actualTypes <- lift $ mapM (expType >=> ultimateType) args'
     logModed $ "    actual types     : " ++ show actualTypes
     actualModes <- mapM expMode args'
@@ -3945,7 +4002,6 @@ checkProcDefFullytyped def = do
 
 procDefSrc :: ProcImpln -> [Placed Stmt]
 procDefSrc (ProcDefSrc def) = def
-procDefSrc ProcDefAbstract = shouldnt "procDefSrc applied to ProcDefAbstract"
 procDefSrc ProcDefPrim{} = shouldnt "procDefSrc applied to ProcDefPrim"
 
 

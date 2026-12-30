@@ -1,0 +1,13 @@
+# Provide a type that relies on most of the default methods of an imported trait.
+
+pragma no_standard_library
+
+# Only the types named here:  not the string or bool types of the methods.
+use wybe.int, trait_import_support.default_methods
+
+representation is 8 bit signed
+
+impl default_methods
+
+pub def size(x:_):int = foreign lpvm cast(x)
+pub def {test} is_big(x:_) { foreign llvm {test} icmp_sgt(x, 100:_) }
