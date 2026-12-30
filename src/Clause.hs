@@ -61,12 +61,15 @@ data ClauseCompState = ClauseCompState {
         nextCallSiteID :: CallSiteID,  -- ^The next callSiteID to use
         vTableParamDict :: Map TypeVarBound PrimParam,
                                        -- ^compiled vtable params
+        closureTarget  :: Maybe (ProcSpec, [PrimParam]),
+                                       -- ^for a closure, the proc it calls and
+                                       -- the vtable params to pass to it
         clauseImpurity :: Impurity    -- ^Impurity of the enclosing proc
         }
 
 
 initClauseComp :: Impurity -> ClauseCompState
-initClauseComp = ClauseCompState Map.empty Map.empty 0 Map.empty
+initClauseComp = ClauseCompState Map.empty Map.empty 0 Map.empty Nothing
 
 
 -- |Get the next versioned name of the specified variable
@@ -162,10 +165,17 @@ compileProc proc procID =
         let procName = procProtoName proto
         let params = content <$> procProtoParams proto
         let boundedTypeParams = procBoundedTypeParams proc
-        let vTableParams = vtableParamsFor 0 boundedTypeParams
+        let closureOf = case procVariant proc of
+                ClosureProc target _ -> Just target
+                _                    -> Nothing
+        -- A closure's vtables are held in its environment
+        let vTableParams = (if isJust closureOf
+                then List.map (\p -> p {primParamFlowType=Free}) else id)
+                $ vtableParamsFor 0 boundedTypeParams
         let vTableParamDict = Map.fromList (zip boundedTypeParams vTableParams)
         modify (\st -> st {nextCallSiteID=procCallSiteCount proc
-                          ,vTableParamDict=vTableParamDict})
+                          ,vTableParamDict=vTableParamDict
+                          ,closureTarget=flip (,) vTableParams <$> closureOf})
         logClause $ "--------------\nCompiling proc " ++ show proto
         mapM_ (nextVar . paramName) $ List.filter (flowsIn . paramFlow) params
         finishStmt
@@ -180,8 +190,20 @@ compileProc proc procID =
         logClause $ "  startVars  : " ++ show startVars
         logClause $ "  endVars    : " ++ show endVars
         logClause $ "  params     : " ++ show params
-        let idxs = scanl (\i f -> i + if flowsIn f && flowsOut f then 2 else 1) 0 $ paramFlow <$> params
-            params' = concat (zipWith (compileParam gFlows startVars endVars procName) idxs params) ++ vTableParams
+        let (freeParams, realParams) = if isJust closureOf
+                then List.span ((== Free) . paramFlowType) params
+                else ([], params)
+            compileParams start ps = concat $ zipWith
+                (compileParam gFlows startVars endVars procName)
+                (scanl (\i f -> i + if flowsIn f && flowsOut f then 2 else 1) start
+                    $ paramFlow <$> ps)
+                ps
+            freeParams' = compileParams 0 freeParams
+            params' = if isJust closureOf
+                then freeParams' ++ vTableParams
+                    ++ compileParams (length freeParams' + length vTableParams)
+                        realParams
+                else compileParams 0 realParams ++ vTableParams
             gFlows  = makeGlobalFlows (zip [0..] params') $ procProtoResources proto
         let proto' = PrimProto (procProtoName proto) params' gFlows
         logClause $ "  comparams  : " ++ show params'
@@ -251,13 +273,13 @@ compileAbstractBody pSpec index params detism = do
     -- Compile each source-level parameter into its primitive calling form;
     -- parameters with both input and output flows may produce two arguments.
     let args = List.map paramToVar params
-    args' <- concat <$> mapM (placedApply compileArg) args
+    (argPrims, args') <- compileArgs args
     gFlows <- lift $ getProcGlobalFlows pSpec
     let prim = Unplaced $ PrimVirtualCall callSiteID vTableArg index impurity
                     (args' ++ [vTableArg] ++ forwardedVTableArgs) gFlows
     finishStmt
     end <- closingStmts detism params
-    return $ ProcBody (prim:end) NoFork
+    return $ ProcBody ((Unplaced <$> argPrims) ++ prim:end) NoFork
 
 
 compileCond :: [Placed Prim] -> OptPos -> Exp -> [Placed Stmt]
@@ -319,21 +341,27 @@ compileSimpleStmt' call@(ProcCall func _ _ args) = do
             let params = procProtoParams $ procProto procDef
             let boundedTypeParams = procBoundedTypeParams procDef
             let typeVarMap = getTypeVarMap params args
-            vTables <- mapM (compileVTableArg typeVarMap) boundedTypeParams
+            target <- gets closureTarget
+            vTables <- case target of
+                Just (spec, vtableParams) | spec == pSpec ->
+                    return $ (,) [] . primParamToArg <$> vtableParams
+                _ -> mapM (compileVTableArg typeVarMap) boundedTypeParams
             let (vTablePrims, vTableArgs) =
                     (concatMap fst vTables, snd <$> vTables)
             logClause $ "vTableArgs for " ++ name ++ ": " ++ show vTableArgs
             flows <- paramFlow <$$> lift (getParams pSpec)
-            args' <- concat <$> zipWithM (placedApply . compileFlowArg) flows args 
+            (argPrims, args') <- mconcat
+                <$> zipWithM (placedApply . compileFlowArg) flows args
             gFlows <- lift $ getProcGlobalFlows pSpec
-            return $ vTablePrims
+            return $ argPrims ++ vTablePrims
                 ++ [PrimCall callSiteID pSpec impurity' (args' ++ vTableArgs) gFlows]
         Higher fn -> do
             let impurity' = max impurity . modifierImpurity . higherTypeModifiers 
                           . trustFromJust ("untyped higher-order term " ++ show fn) . maybeExpType $ content fn
-            fn' <- compileHigherFunc fn
-            args' <- concat <$> mapM (placedApply compileArg) args 
-            return [PrimHigher callSiteID fn' impurity' args']
+            (fnPrims, fn') <- compileHigherFunc fn
+            (argPrims, args') <- compileArgs args
+            return $ fnPrims ++ argPrims
+                ++ [PrimHigher callSiteID fn' impurity' args']
 compileSimpleStmt' (ForeignCall "lpvm" "sizeof" flags [arg, out]) = do
     let ty = trustFromJust ("untyped in sizeof " ++ show arg)
            $ maybeExpType $ content arg
@@ -345,12 +373,12 @@ compileSimpleStmt' (ForeignCall "lpvm" "sizeof" flags [arg, out]) = do
         _ -> return wordSize
     let size = if "unboxed" `elem` flags then unboxedSize else min unboxedSize wordSize
     let sizeInUnit = if "bits" `elem` flags then size else size `ceilDiv` byteBits
-    out' <- placedApply compileArg out
-    return [PrimForeign "lpvm" "cast" [] $
+    (outPrims, out') <- placedApply compileArg out
+    return $ outPrims ++ [PrimForeign "lpvm" "cast" [] $
         ArgInt (fromIntegral sizeInUnit) intType : out']
 compileSimpleStmt' (ForeignCall lang name flags args) = do
-    args' <- concat <$> mapM (placedApply compileArg) args
-    return [PrimForeign lang name flags args']
+    (argPrims, args') <- compileArgs args
+    return $ argPrims ++ [PrimForeign lang name flags args']
 compileSimpleStmt' (TestBool expr) =
     -- Only for handling a TestBool other than as the condition of a Cond:
     compileSimpleStmt' $ content $ move (boolCast expr) (boolVarSet outputStatusName)
@@ -385,10 +413,14 @@ getTypeVarMap' HigherOrderType{higherTypeParams=formals}
 getTypeVarMap' _ _ = Map.empty
 
 
+-- |Compile the vtable for a bound on a type variable of a called proc, given the
+-- types its type variables are bound to.  One that isn't in the call's params is
+-- a type variable of the enclosing proc, used in the body of an anonymous proc.
 compileVTableArg :: Map TypeVarName TypeSpec -> TypeVarBound
                  -> ClauseComp ([Prim], PrimArg)
 compileVTableArg typeVarMap (paramVarName,paramVarBound) = do
-    let argType = trustFromJust "compileVTableArg" $ Map.lookup paramVarName typeVarMap
+    let argType = Map.findWithDefault (TypeVariable paramVarName Set.empty)
+                    paramVarName typeVarMap
     compileRequirementVTable $ TraitImplSpec paramVarBound argType
 
 
@@ -488,7 +520,7 @@ embedVTablePointer host offsetSlots = do
 
 -- |Compile the vtable for a trait requirement by resolving it to a trait
 -- implementation. Ordinary impls use their global table directly; partial
--- impls construct a complete call-local table from their global method
+-- impls construct a complete table at run time from their global method
 -- template and the vtables of their constraints.
 compileImplVTableArg :: TraitImplSpec -> ClauseComp ([Prim], PrimArg)
 compileImplVTableArg requested = do
@@ -726,36 +758,44 @@ freshLocalVTableIndex thisMod = do
             _ -> return Nothing
 
 
-compileFlowArg :: FlowDirection -> Exp -> OptPos -> ClauseComp [PrimArg]
+compileFlowArg :: FlowDirection -> Exp -> OptPos -> ClauseComp ([Prim], [PrimArg])
 compileFlowArg flow (Typed exp typ coerce) pos = do
     logClause $ "Compiling expression " ++ show exp
-    args <- compileArg' typ exp pos
-    args' <- 
+    (prims, args) <- compileArg' typ exp pos
+    args' <-
         if flowsOut flow && not (flowsOut $ flattenedExpFlow exp)
         then do
             out <- nextVar "_"
             return $ args ++ [ArgVar out typ FlowOut Ordinary False]
         else return args
     logClause $ "Expression compiled to " ++ show args'
-    return args'
+    return (prims, args')
 compileFlowArg _ exp pos = shouldnt $ "Compiling untyped argument " ++ show exp
 
-compileArg :: Exp -> OptPos -> ClauseComp [PrimArg]
+
+-- |Compile a list of arguments, returning all the prims they need, and all the
+-- arguments to pass.
+compileArgs :: [Placed Exp] -> ClauseComp ([Prim], [PrimArg])
+compileArgs args = mconcat <$> mapM (placedApply compileArg) args
+
+
+compileArg :: Exp -> OptPos -> ClauseComp ([Prim], [PrimArg])
 compileArg exp = compileFlowArg (flattenedExpFlow exp) exp
 
-compileArg' :: TypeSpec -> Exp -> OptPos -> ClauseComp [PrimArg]
-compileArg' typ (IntValue int) _ = return [ArgInt int typ]
-compileArg' typ (FloatValue float) _ = return [ArgFloat float typ]
+compileArg' :: TypeSpec -> Exp -> OptPos -> ClauseComp ([Prim], [PrimArg])
+compileArg' typ (IntValue int) _ = return ([], [ArgInt int typ])
+compileArg' typ (FloatValue float) _ = return ([], [ArgFloat float typ])
 compileArg' typ (ConstStruct structID) _ = do
-    return [ArgConstRef structID typ]
-compileArg' typ (CharValue char) _ = return [ArgInt (fromIntegral $ ord char) typ]
-compileArg' typ (Global info) _ = return [ArgGlobal info typ]
+    return ([], [ArgConstRef structID typ])
+compileArg' typ (CharValue char) _ = return ([], [ArgInt (fromIntegral $ ord char) typ])
+compileArg' typ (Global info) _ = return ([], [ArgGlobal info typ])
 compileArg' typ (Closure ms es) _ = do
-    as <- concat <$> mapM (placedApply compileArg) es
+    (argPrims, as) <- compileArgs es
     unless (sameLength es as)
            $ shouldnt "compileArg' Closure with in/out args"
-    return [ArgClosure ms as typ]
-compileArg' typ FailExpr _ = return [ArgInt 0 typ]
+    (vTablePrims, vTables) <- compileClosureVTables ms (content <$> es) typ
+    return (argPrims ++ vTablePrims, [ArgClosure ms (as ++ vTables) typ])
+compileArg' typ FailExpr _ = return ([], [ArgInt 0 typ])
 compileArg' typ var@(Var name flow flowType) pos = do
     inArg <- if flowsIn flow
         then do
@@ -767,18 +807,41 @@ compileArg' typ var@(Var name flow flowType) pos = do
             nextName <- nextVar name
             return [ArgVar nextName typ FlowOut flowType False]
         else return []
-    return $ inArg ++ outArg
+    return ([], inArg ++ outArg)
 compileArg' ty exp@Typed{} pos =
     shouldnt $ "Compiling multi-typed expression "
                 ++ show exp ++ " with type " ++ show ty
 compileArg' typ arg _ =
     shouldnt $ "Normalisation left complex argument: " ++ show arg
 
-compileHigherFunc :: Placed Exp -> ClauseComp PrimArg
+-- |Compile the vtables a closure holds, given its free variables and its type.
+-- The closure's own params don't have their declared types, so work out what its
+-- type variables are bound to from the params of the proc it calls.  Also returns
+-- the prims needed to construct the vtables.
+compileClosureVTables :: ProcSpec -> [Exp] -> TypeSpec
+                      -> ClauseComp ([Prim], [PrimArg])
+compileClosureVTables pspec free typ = do
+    def <- lift $ getProcDef pspec
+    case (procVariant def, procBoundedTypeParams def) of
+        (ClosureProc target _, bounds@(_:_)) -> do
+            params <- lift $ procProtoParams . procProto <$> getProcDef target
+            let actuals = (fromMaybe AnyType . maybeExpType <$> free)
+                    ++ case typ of
+                        HigherOrderType{higherTypeParams=flows} ->
+                            typeFlowType <$> flows
+                        _ -> []
+                typeVarMap = List.foldl' Map.union Map.empty
+                    $ zipWith getTypeVarMap' (paramType . content <$> params) actuals
+            (prims, args) <- unzip <$> mapM (compileVTableArg typeVarMap) bounds
+            return (concat prims, args)
+        _ -> return ([], [])
+
+
+compileHigherFunc :: Placed Exp -> ClauseComp ([Prim], PrimArg)
 compileHigherFunc exp = do
-    exps' <- placedApply compileArg exp
+    (prims, exps') <- placedApply compileArg exp
     case exps' of
-        [arg] -> return arg
+        [arg] -> return (prims, arg)
         _ -> shouldnt $ "compileHigherFunc of " ++ show exp
 
 

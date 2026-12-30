@@ -788,10 +788,16 @@ unbranchExp callerTy calleeTy exp@(AnonProc mods params pstmts clsd res) pos = d
     logUnbranch $ "  With params " ++ show params
     logUnbranch $ "  With free variables " ++ show freeVars
     tmpCtr <- gets brTempCtr
+    parentBounds <- gets brBoundedTypeParams
+    let typeVars = execState (mapBodyTypesM noteTypeVars pstmts)
+                    $ Set.unions $ typeVarSet . paramType
+                        <$> (content <$> freeParams) ++ params
+        noteTypeVars ty = modify (Set.union $ typeVarSet ty) >> return ty
+        bounds = List.filter ((`Set.member` typeVars) . fst) parentBounds
     let procProto = ProcProto name (freeParams ++ (params <&> (`maybePlace` pos))) res'
     let procDef = ProcDef name procProto (ProcDefSrc pstmts) Nothing tmpCtr 0
                     Map.empty Private Nothing detism inlining impurity AnonymousProc
-                    NoSuperproc Map.empty [] 0 Set.empty
+                    NoSuperproc Map.empty bounds 0 Set.empty
     procDef' <- lift $ unbranchProc procDef tmpCtr
     logUnbranch $ "  Resultant hoisted proc: " ++ show procProto
     procSpec <- lift $ addProcDef procDef'
@@ -843,6 +849,7 @@ addClosure :: ProcSpec -> [Placed Exp] -> OptPos -> String
            -> Unbrancher (Placed Exp)
 addClosure regularProcSpec@(ProcSpec mod nm pID _) free pos name = do
     ProcDef{procDetism=detism, procInlining=inlining, procImpurity=impurity,
+            procBoundedTypeParams=bounds,
             procProto=procProto@ProcProto{procProtoParams=params,
                                           procProtoResources=res}}
         <- lift $ getProcDef regularProcSpec
@@ -856,7 +863,8 @@ addClosure regularProcSpec@(ProcSpec mod nm pID _) free pos name = do
                 closureDef =
                     ProcDef name (ProcProto name params' res) (ProcDefSrc body)
                     Nothing tmpCtr 0 Map.empty Private Nothing detism Inline impurity
-                    (ClosureProc regularProcSpec $ List.null pres && List.null posts) NoSuperproc Map.empty [] 0 Set.empty
+                    (ClosureProc regularProcSpec simple) NoSuperproc Map.empty bounds 0 Set.empty
+                simple = List.null pres && List.null posts && List.null bounds
             logUnbranch $ "Creating closure for " ++ show regularProcSpec
             logUnbranch $ "  with params: " ++ show params'
             logUnbranch $ "  with args  : " ++ show args

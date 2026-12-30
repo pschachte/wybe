@@ -428,6 +428,8 @@ recordExtern _ PrimVirtualCall{} = return ()
 recordExtern _ (PrimForeign "llvm" _ _ _) = return ()
 recordExtern _ (PrimForeign "lpvm" "alloc" _ _) =
     recordExternSpec externAlloc
+recordExtern _ (PrimForeign "lpvm" "make_vtable" _ _) =
+    recordExternSpec externAlloc
 recordExtern mod (PrimForeign "lpvm" "load" _ [ArgGlobal glob ty,_]) =
     recordExternVar mod glob ty
 recordExtern mod (PrimForeign "lpvm" "store" _ [_,ArgGlobal glob ty]) =
@@ -1057,7 +1059,10 @@ writeLPVMCall "make_vtable" _ args pos = do
         (template:ArgInt methodCount _:constraintVTables, [result]) -> do
             let methodSlots = fromIntegral methodCount
                 totalSlots = methodSlots + length constraintVTables
-            stackAlloc result (totalSlots * wordSizeBytes)
+            -- This can't be on the stack, because a closure can hold the table,
+            -- or a table referring to it, after this proc returns
+            heapAlloc result (intConst $ fromIntegral $ totalSlots * wordSizeBytes)
+                Nothing
             let table = setArgFlow FlowIn result
             when (methodSlots > 0) $ do
                 copyfn <- llvmMemcpyFn
