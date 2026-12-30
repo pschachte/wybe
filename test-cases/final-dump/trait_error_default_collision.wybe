@@ -1,0 +1,11 @@
+# Two traits cannot instantiate different public defaults with one signature.
+
+type first trait {
+    abstract label(x:T<:_): string default = "first"
+}
+
+type second trait {
+    abstract label(x:T<:_): string default = "second"
+}
+
+impl int <: {first, second}

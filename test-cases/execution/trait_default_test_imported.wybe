@@ -1,0 +1,16 @@
+# Test defaults must remain tests when the trait is in an imported module.
+
+use trait_import_support.default_methods, trait_import_support.default_num
+
+def check(name:string, a:default_num, b:default_num) use !io {
+    !print(name)
+    !print(":")
+    if { identical(a, b) :: !print(" identical") | else :: pass }
+    if { same_size(a, b) :: !print(" same_size") | else :: pass }
+    if { similar(a, b) :: !print(" similar") | else :: pass }
+    !nl
+}
+
+!check("3,3", 3:default_num, 3:default_num)
+!check("3,4", 3:default_num, 4:default_num)
+!check("4,3", 4:default_num, 3:default_num)

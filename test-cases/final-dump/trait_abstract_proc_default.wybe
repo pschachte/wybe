@@ -2,8 +2,7 @@
 
 type printable trait {
     abstract print_value(x:T<:_) use !io
-
-    pub def print_value(x:T<:_) use !io {
+    default {
         !println("default value")
     }
 }

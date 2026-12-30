@@ -5,3 +5,5 @@ use trait_import_support.default_greeter
 impl trait_import_support.default_greeter
 
 pub constructor trait_default_silent
+
+pub def salutation(x:_): string = "custom greeting"

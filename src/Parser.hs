@@ -106,7 +106,19 @@ abstractProcOrFuncItem = do
     mods <- modifierList >>= parseWith (processProcModifiers keypos "abstract procedure or function declaration")
     (proto, returnType) <- limitedTerm prototypePrecedence >>= parseWith termToPrototype
     ress <- if returnType == AnyType then useResourceFlowSpecs else return []
-    return $ AbstractProcDecl mods proto { procProtoResources = ress } returnType $ Just keypos
+    hasDefault <- optionMaybe $ try $ optional separator *> ident "default"
+    defaultBody <- case hasDefault of
+        Nothing -> return Nothing
+        Just _
+            | returnType == AnyType ->
+                Just <$> (embracedTerm >>= parseWith termToBody)
+            | otherwise -> do
+                result <- symbol "=" *> expr
+                return $ Just [maybePlace (ForeignCall "llvm" "move" []
+                    [result, varSet outputVariableName `maybePlace` Just keypos])
+                    (Just keypos)]
+    return $ AbstractProcDecl mods proto { procProtoResources = ress }
+        returnType defaultBody $ Just keypos
 
 
 -- | Parse a trait 'impl' item

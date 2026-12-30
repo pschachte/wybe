@@ -1,0 +1,34 @@
+# Verify a default body can call procs of its own module that use resources:
+# abstract procs, with or without a default, and ordinary procs, using either an
+# imported resource or one declared in the enclosing module.
+
+resource depth:int = 0
+
+type printable trait {
+    abstract out(x:_) use !io
+
+    # Calls an abstract proc with no default
+    abstract outln(x:_) use !io default { !out(x); !nl }
+
+    # Calls an abstract proc with a default
+    abstract outln_twice(x:_) use !io default { !outln(x); !outln(x) }
+
+    # Calls an ordinary proc in the same module
+    abstract labelled(x:_) use !io default { !label; !outln(x) }
+
+    # Calls an ordinary proc using a resource declared in the enclosing module
+    abstract deeper(x:_) use !depth default { !bump }
+}
+
+def label() use !io { !print("label: ") }
+def bump() use !depth { ?depth = depth + 1 }
+
+impl int <: printable
+
+def out(x:int) use !io { !print(x) }
+
+!outln(1)
+!outln_twice(2)
+!labelled(3)
+!deeper(4)
+!println(depth)

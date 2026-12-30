@@ -1,0 +1,2 @@
+Error detected during instantiating trait defaults in module(s) trait_error_default_collision, trait_error_default_collision.first, trait_error_default_collision.second
+final-dump/trait_error_default_collision.wybe:11:1: Conflicting trait defaults for public procedure label in implementation wybe.int <: trait_error_default_collision.second; define the procedure explicitly to resolve this

@@ -156,7 +156,6 @@ compileProc proc procID =
     evalClauseComp (procImpurity proc) $ do
         let body = case procImpln proc of
                 ProcDefSrc body -> body
-                ProcDefAbstract -> []
                 impl -> shouldnt $ "compileProc ProcDefPrim " ++ show impl
         let proto = procProto proc
         let procName = procProtoName proto
@@ -173,7 +172,7 @@ compileProc proc procID =
         let pSpec = ProcSpec mSpec procName procID Set.empty
         startVars <- getCurrNumbering
         compiled <- case procAbstract proc of
-            Just id -> compileAbstractBody pSpec id params Det
+            Just info -> compileAbstractBody pSpec (absProcIndex info) params Det
             Nothing -> compileBody body params Det
         logClause $ "Compiled to  :"  ++ showBlock 4 compiled
         endVars <- getCurrNumbering

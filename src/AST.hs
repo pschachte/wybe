@@ -74,7 +74,8 @@ module AST (
   getParams, getPrimParams, getDetism, getProcDef, getProcPrimProto,
   mkTempName, updateProcDef, updateProcDefM,
   ModSpec, validModuleName, maybeModPrefix,
-  ProcImpln(..), ProcDef(..), procBody, allProcBodies, procInline,
+  ProcImpln(..), ProcDef(..), AbstractProcInfo(..), matchProcSignatures,
+  procBody, allProcBodies, procInline,
   procCallCount, transformModuleProcs,
   getProcGlobalFlows,
   primImpurity, flagsImpurity, flagsDetism,
@@ -100,6 +101,7 @@ module AST (
   ProcSpec(..), PrimVarName(..), PrimArg(..), PrimFlow(..), ArgFlowType(..),
   CallSiteID, SuperprocSpec(..), initSuperprocSpec, -- addSuperprocSpec,
   isClosureProc, isClosureVariant, isConstructorVariant,
+  isInstantiatedDefaultProc,
   GlobalFlows(..), emptyGlobalFlows, univGlobalFlows, makeGlobalFlows,
   addGlobalFlow, hasGlobalFlow, globalFlowsUnion, globalFlowsUnions, globalFlowsIntersection,
   -- *Stateful monad for the compilation process
@@ -131,7 +133,7 @@ module AST (
   ProcVariant(..), Inlining(..), Impurity(..),
   importBodyVTables, importVTable, addProc, addProcDef, addAbstractProc,
   addTraitImpl, lookupProc, publicProc, callTargets,
-  abstractProcs, traitImplProcProto, outputVariableName, outputStatusName,
+  abstractProcs, abstractSourceDef, conflictingTraitDefaults, traitImplProcProto, outputVariableName, outputStatusName,
   envParamName, envPrimParam, makeGlobalResourceName,
   showBody, showPlacedPrims, showStmt, showBlock, showProcDef,
   showProcIdentifier, showProcName, showProcOrVarName,
@@ -230,7 +232,8 @@ data Item
      | FuncDecl Visibility ProcModifiers ProcProto TypeSpec (Placed Exp) OptPos
      | ProcDecl Visibility ProcModifiers ProcProto [Placed Stmt] OptPos
      | ForeignProcDecl Visibility Ident ProcModifiers (Maybe Ident) ProcProto TypeSpec OptPos
-     | AbstractProcDecl ProcModifiers ProcProto TypeSpec OptPos
+     | AbstractProcDecl ProcModifiers ProcProto TypeSpec
+                        (Maybe [Placed Stmt]) OptPos
      | StmtDecl Stmt OptPos
      | TraitImpl (Maybe TypeSpec) [TraitSpec] OptPos
      | PragmaDecl Pragma
@@ -1086,7 +1089,11 @@ lookupType' context pos ty@(TypeSpec mod name args) = do
     currMod <- getModuleSpec
     logAST $ "In module " ++ showModSpec currMod
              ++ ", looking up type " ++ show ty
-    mspecs <- refersTo mod name modKnownTypes init
+    visible <- refersTo mod name modKnownTypes init
+    implied <- getModuleImplementationField modImpliedTypes
+    let mspecs = if Set.null visible && (mod ++ [name]) `Set.member` implied
+            then Set.singleton (mod ++ [name])
+            else visible
     logAST $ "Candidates: " ++ showModSpecs (Set.toList mspecs)
     case Set.size mspecs of
         0 -> do
@@ -1397,13 +1404,14 @@ addProc _ item =
 
 -- |Add the specified abstract proc definition to the current module.
 addAbstractProc :: Int -> Item -> Compiler ()
-addAbstractProc tmpCtr (AbstractProcDecl mods proto stmts pos) = do
+addAbstractProc tmpCtr (AbstractProcDecl mods proto _ defaultBody pos) = do
     let name = procProtoName proto
     let ProcModifiers detism inlining impurity variant _ = mods
     abstractProcIndex <- getModule modAbstractProcCount
     updateModule (\mod -> mod { modAbstractProcCount = abstractProcIndex + 1 })
-    let procDef = ProcDef name proto ProcDefAbstract pos tmpCtr 0 Map.empty
-                  Public (Just abstractProcIndex) detism inlining impurity variant (initSuperprocSpec Public)
+    let abstractInfo = AbstractProcInfo abstractProcIndex defaultBody tmpCtr Nothing
+    let procDef = ProcDef name proto (ProcDefSrc []) pos tmpCtr 0 Map.empty
+                  Public (Just abstractInfo) detism inlining impurity variant (initSuperprocSpec Public)
                   Map.empty [] 0 Set.empty
     void $ addProcDef procDef
 addAbstractProc _ item =
@@ -1807,8 +1815,27 @@ abstractProcs trait = do
             (ProcSpec traitMod (procName def) ident generalVersion, def)
     procsInTraitMod <- getModuleImplementationField (List.map procSpecWithDef
             <$> concatMap (`zip` [0..]) . Map.elems . modProcs) `inModule` traitMod
-    return $ List.sortOn (procAbstract . snd)
+    return $ List.sortOn
+        (absProcIndex . trustFromJust "abstractProcs" . procAbstract . snd)
         (List.filter (isJust . procAbstract . snd) procsInTraitMod)
+
+
+-- |The message for several traits instantiating defaults with one signature.
+conflictingTraitDefaults :: ProcName -> TraitImplSpec -> String
+conflictingTraitDefaults name ispec =
+    "Conflicting trait defaults for public procedure " ++ name
+    ++ " in implementation " ++ show ispec
+    ++ "; define the procedure explicitly to resolve this"
+
+
+-- |An abstract proc with the signature it was declared with.  Default bodies are
+-- source code, so copies of them need this signature, even if the trait's module
+-- has already been through Unbranch, which turns a test into a Det proc with an
+-- extra output.
+abstractSourceDef :: ProcDef -> ProcDef
+abstractSourceDef def = case procAbstract def >>= absProcSourceSig of
+    Just (proto, detism) -> def { procProto = proto, procDetism = detism }
+    Nothing -> def
 
 
 -- |Specialize an abstract trait method prototype for a concrete vtable spec.
@@ -1968,14 +1995,16 @@ data ModuleImplementation = ModuleImplementation {
                                               -- Final procs stored in vtables,
                                               -- including generated adapters
     modForeignObjects:: Set FilePath,         -- ^Foreign object files used
-    modForeignLibs:: Set String               -- ^Foreign libraries used
+    modForeignLibs:: Set String,              -- ^Foreign libraries used
+    modImpliedTypes :: Set ModSpec            -- ^Types not imported, but used by
+                                              -- implemented trait methods
     } deriving (Generic)
 
 emptyImplementation :: ModuleImplementation
 emptyImplementation =
     ModuleImplementation Set.empty Map.empty Nothing Map.empty Map.empty
                          Map.empty Nothing Map.empty Map.empty Map.empty
-                         Map.empty Map.empty Map.empty Map.empty Set.empty Set.empty -- Nothing
+                         Map.empty Map.empty Map.empty Map.empty Set.empty Set.empty Set.empty -- Nothing
 
 
 -- These functions hack around Haskell's terrible setter syntax
@@ -2373,7 +2402,9 @@ data ProcDef = ProcDef {
                                 -- add up the call counts, so we might as well
                                 -- keep just a count
     procVis :: Visibility,      -- ^what modules should be able to see this?
-    procAbstract :: Maybe Int,  -- ^is this proc abstract? and its index in vtable
+    procAbstract :: Maybe AbstractProcInfo,
+                                -- ^abstract method metadata retained through
+                                -- compilation for default instantiation
     procDetism :: Determinism,  -- ^can this proc fail?
     procInlining :: Inlining,   -- ^should we inline calls to this proc?
     procImpurity :: Impurity,   -- ^ Is this proc pure?
@@ -2395,6 +2426,39 @@ data ProcDef = ProcDef {
                                 -- the source
 }
              deriving (Eq, Generic)
+
+
+data AbstractProcInfo = AbstractProcInfo {
+    absProcIndex :: Int,
+    absProcDefault :: Maybe [Placed Stmt],
+    absProcDefaultTmpCount :: Int,
+    absProcSourceSig :: Maybe (ProcProto, Determinism)
+                                -- ^Signature before Unbranch made tests Det
+} deriving (Eq, Generic)
+
+
+-- |Return true if two procedure definitions have alpha-equivalent signatures.
+matchProcSignatures :: ProcDef -> ProcDef -> Bool
+matchProcSignatures left right =
+    canonicalTypes left == canonicalTypes right
+    && paramFlows left == paramFlows right
+    && paramFlowTypes left == paramFlowTypes right
+    && procProtoResources (procProto left)
+        == procProtoResources (procProto right)
+    && procDetism left == procDetism right
+    && procImpurity left == procImpurity right
+  where
+    params = List.map content . procProtoParams . procProto
+    canonicalTypes def =
+        fst $ canonicalise 0 (boundDict $ procBoundedTypeParams def)
+            $ List.map paramType $ params def
+    paramFlows def = List.map paramFlow $ params def
+    paramFlowTypes def = List.map paramFlowType $ params def
+    boundDict = Map.fromListWith mergeBounds . List.map toBound
+    toBound (name, bound) = (name, Right $ Set.singleton bound)
+    mergeBounds (Right leftBounds) (Right rightBounds) =
+        Right $ leftBounds `Set.union` rightBounds
+    mergeBounds leftBounds _ = leftBounds
 
 -- | Takes in a monadic function that transforms a ProcDef, and a module spec
 --   whose ProcDefs we apply the transforming function on.
@@ -2419,7 +2483,6 @@ procBody :: ProcDef -> Maybe ProcBody
 procBody def =
     case procImpln def of
         ProcDefSrc{}                     -> Nothing
-        ProcDefAbstract                  -> Nothing
         ProcDefPrim{procImplnBody=body}  -> Just body
 
 
@@ -2430,7 +2493,6 @@ allProcBodies :: ProcDef -> [ProcBody]
 allProcBodies def =
     case procImpln def of
         ProcDefSrc{}                     -> []
-        ProcDefAbstract                  -> []
         ProcDefPrim{procImplnBody=body, procImplnSpeczBodies=specz} ->
              body : catMaybes (Map.elems specz)
 
@@ -2521,6 +2583,7 @@ data ProcVariant
     | AnonymousProc
     | ClosureProc ProcSpec Bool
     | AdapterProc
+    | InstantiatedDefaultProc TraitImplSpec ModSpec
     deriving (Eq, Ord, Show, Generic)
 
 
@@ -2565,6 +2628,12 @@ isConstructorVariant :: ProcVariant -> Bool
 isConstructorVariant (ConstructorProc _) = True
 isConstructorVariant _                   = False
 
+-- |Check if a proc is an instantiated trait default
+isInstantiatedDefaultProc :: ProcDef -> Bool
+isInstantiatedDefaultProc def = case procVariant def of
+    InstantiatedDefaultProc{} -> True
+    _ -> False
+
 
 -- |A procedure definition body.  Initially, this is in a form similar
 -- to what is read in from the source file.  As compilation procedes,
@@ -2573,7 +2642,6 @@ isConstructorVariant _                   = False
 -- Finally it is turned into SSA form (LLVM).
 data ProcImpln
     = ProcDefSrc [Placed Stmt]           -- ^defn in AST (source-like) form
-    | ProcDefAbstract                    -- ^no body defined (abstract proc)
     | ProcDefPrim {
         procImplnProcSpec :: ProcSpec,
         procImplnProto :: PrimProto,
@@ -2820,12 +2888,10 @@ emptyProcAnalysis = ProcAnalysis emptyDS Set.empty Map.empty
 isCompiled :: ProcImpln -> Bool
 isCompiled ProcDefPrim {} = True
 isCompiled ProcDefSrc{} = False
-isCompiled ProcDefAbstract{} = False
 
 
 instance Show ProcImpln where
     show (ProcDefSrc stmts) = showBody 4 stmts
-    show ProcDefAbstract = show "(abstract proc)"
     show (ProcDefPrim pSpec proto body analysis speczVersions) =
         let speczBodies = Map.toList speczVersions
                 |> List.map (\(ver, body) ->
@@ -5300,12 +5366,13 @@ instance Show Item where
     ++ show proto
     ++ showTypeSuffix retType Nothing
     ++ showOptPos pos
-  show (AbstractProcDecl modifiers proto retType pos) =
+  show (AbstractProcDecl modifiers proto retType defaultBody pos) =
     "abstract "
     ++ showProcModifiers' modifiers
     ++ show proto
     ++ showTypeSuffix retType Nothing
     ++ showOptPos pos
+    ++ maybe "" ((" default {" ++) . (++ "\n  }") . showBody 4) defaultBody
   show (StmtDecl stmt pos) =
     showStmt 4 stmt ++ showOptPos pos
   show (TraitImpl typ traits pos) =

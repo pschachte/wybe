@@ -1,0 +1,15 @@
+# Verify a concrete procedure in a trait module can have the same signature as
+# an abstract method with a different name.
+
+type orderable trait {
+    abstract {test} less(x:_, y:_)
+    pub def {test} less_too(x:T<:_, y:T) { less(x, y) }
+}
+
+impl int <: orderable
+
+def {test} less(x:int, y:int) { x < y }
+
+if { orderable.less_too(1, 2) :: !println("less")
+   | else :: !println("not less")
+}

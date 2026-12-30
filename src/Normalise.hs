@@ -9,7 +9,8 @@
 --  to make compiling easier.
 
 
-module Normalise (normalise, normaliseItem, completeNormalisation) where
+module Normalise (normalise, normaliseItem, completeNormalisation,
+                  instantiateTraitDefaults, populateTraitDefaults) where
 
 import AST
 import Config (wordSize, wordSizeBytes, availableTagBits,
@@ -29,7 +30,6 @@ import Data.Tuple.Select
 import Flatten (flattenProcBody)
 import Options (LogSelection(Normalise))
 import Snippets
-import Types (canonicalise)
 import Util
 import Distribution.Parsec.FieldLineStream (fieldLineStreamEnd)
 import UnivSet (UnivSet(FiniteSet, UniversalSet))
@@ -144,7 +144,8 @@ normaliseItem (ForeignProcDecl vis lang mods mbAlias proto@(ProcProto name param
                     resources
     params' = params
         ++ [Param outputVariableName resulttype ParamOut Ordinary `maybePlace` pos | resulttype /= AnyType]
-normaliseItem (AbstractProcDecl mods proto@(ProcProto name params resources) resulttype pos) = do
+normaliseItem (AbstractProcDecl mods proto@(ProcProto name params resources)
+                                  resulttype defaultBody pos) = do
     when (mods{modifierImpurity=Pure, modifierDetism=Det} /= defaultProcModifiers)
         $ errmsg pos
         $ "Abstract procedure declaration of " ++ name
@@ -154,7 +155,8 @@ normaliseItem (AbstractProcDecl mods proto@(ProcProto name params resources) res
                 $ errmsg pos
                 $ "Abstract procedure declaration parameters must be typed, but " ++ name ++ " is untyped."
         ) . unPlace) params
-    addAbstractProc 0 (AbstractProcDecl mods proto{procProtoParams=params'} resulttype pos)
+    addAbstractProc 0 (AbstractProcDecl mods proto{procProtoParams=params'}
+                                        resulttype defaultBody pos)
 
   where
     params' = params
@@ -319,8 +321,227 @@ completeNormalisation modSCC = do
     mapM_ (normaliseTraitPrerequisites `inModule`) modSCC
     mapM_ validateTraitPrerequisiteCycles modSCC
     mapM_ (normaliseModMain modSCC `inModule`) modSCC
-    mapM_ (transformModuleProcs flattenProcBody) modSCC
     mapM_ (normaliseTraitImpls `inModule`) modSCC
+    mapM_ (transformModuleProcs flattenProcBody) modSCC
+
+
+-- |Instantiate every available trait default for each locally declared impl.
+-- The generated procedure is public, but remains tagged with the exact impl
+-- whose vtable slot it is intended to fill.
+instantiateTraitDefaults :: Compiler ()
+instantiateTraitDefaults = do
+    localImpls <- Map.toList . Map.filter (isNothing . traitImplMod)
+        <$> getModuleImplementationField modKnownTraitImpls
+    mapM_ (uncurry declareImplDefaults) localImpls
+
+
+-- |Fill previously declared default procedures from checked trait templates.
+populateTraitDefaults :: Compiler ()
+populateTraitDefaults = do
+    procs <- getModuleImplementationField modProcs
+    procs' <- traverse (mapM populate) procs
+    updateImplementation $ \imp -> imp { modProcs = procs' }
+    specialiseDefaultAbstractCalls
+  where
+    populate def = case procVariant def of
+      InstantiatedDefaultProc ispec@(TraitImplSpec trait _) _ -> do
+        methods <- defaultTemplates trait
+        matches <- fmap catMaybes $ forM methods $ \(_, abstractDef) ->
+            case procAbstract abstractDef of
+              Just info | Just body <- absProcDefault info -> do
+                proto <- traitImplProcProto ispec abstractDef
+                let candidate = def { procProto = proto }
+                return $ if procName def == procName abstractDef
+                        && matchProcSignatures def candidate
+                    then Just (abstractDef, info, proto, body)
+                    else Nothing
+              _ -> return Nothing
+        case matches of
+          [(abstractDef, info, proto, body)] -> do
+            _ <- mapBodyTypesM noteImpliedType body
+            let bindings = defaultTypeBindings (procProto abstractDef) proto
+            return def {
+                procProto = proto,
+                procImpln = ProcDefSrc $ specialiseDefaultBody bindings body,
+                procTmpCount = absProcDefaultTmpCount info }
+          _ -> shouldnt $ "populateTraitDefaults: expected one template for "
+                ++ procName def ++ " in " ++ show ispec
+      _ -> return def
+
+
+declareImplDefaults :: TraitImplSpec -> KnownTraitImpl -> Compiler ()
+declareImplDefaults ispec@(TraitImplSpec trait _) implDecl = do
+    let traitMod = trustFromJust "instantiateImplDefaults" $ typeModule trait
+    compiledMethods <- abstractProcs trait
+    forM_ compiledMethods $ \(_, abstractDef) ->
+        mapM_ (noteImpliedType . paramType . content)
+            $ procProtoParams (procProto abstractDef)
+            ++ procProtoParams (procProto $ abstractSourceDef abstractDef)
+    methods <- defaultTemplates trait
+    forM_ methods $ \(_, abstractDef) -> do
+        case procAbstract abstractDef of
+          Just info | Just body <- absProcDefault info -> do
+            proto <- traitImplProcProto ispec abstractDef
+            let name = procName abstractDef
+                generated = ProcDef name proto (ProcDefSrc [])
+                    (traitImplPos implDecl) 0 0
+                    Map.empty Public Nothing
+                    (procDetism abstractDef) (procInlining abstractDef)
+                    (procImpurity abstractDef)
+                    (InstantiatedDefaultProc ispec traitMod)
+                    (initSuperprocSpec Public) Map.empty [] 0 Set.empty
+            existing <- getModuleImplementationField
+                (Map.findWithDefault [] name . modProcs)
+            let explicitMatch = any (\def -> not (isDefault def)
+                    && isNothing (procAbstract def)
+                    && matchProcSignatures generated def) existing
+                conflicts = [def | def <- existing,
+                    InstantiatedDefaultProc other _ <- [procVariant def],
+                    other /= ispec,
+                    matchProcSignatures generated def]
+            if explicitMatch
+                then return ()
+            else if List.null conflicts
+                then void $ addProcDef generated
+                else errmsg (traitImplPos implDecl) $
+                    conflictingTraitDefaults name ispec
+          _ -> return ()
+  where
+    isDefault def = case procVariant def of
+        InstantiatedDefaultProc{} -> True
+        _ -> False
+
+
+-- |Let the current module refer to a fully resolved type a trait method uses,
+-- without the name becoming visible to the module's own source code.  Implementing
+-- a trait shouldn't require importing everything its methods mention.
+noteImpliedType :: TypeSpec -> Compiler TypeSpec
+noteImpliedType ty = do
+    mapM_ note $ subtypes ty
+    return ty
+  where
+    note (TypeSpec mod@(_:_) name _) = updateImplementation $ \imp -> imp {
+        modImpliedTypes = Set.insert (mod ++ [name]) $ modImpliedTypes imp }
+    note _ = return ()
+    subtypes t@TypeSpec{typeParams=params} = t : concatMap subtypes params
+    subtypes TypeVariable{typeVariableBounds=bounds} =
+        concatMap subtypes $ Set.toList bounds
+    subtypes HigherOrderType{higherTypeParams=flows} =
+        concatMap (subtypes . typeFlowType) flows
+    subtypes _ = []
+
+
+-- |The abstract procs of a trait, with their signatures as declared.
+defaultTemplates :: TraitSpec -> Compiler [(ProcSpec, ProcDef)]
+defaultTemplates trait = List.map (fmap abstractSourceDef) <$> abstractProcs trait
+
+
+-- |Calls to abstract methods were resolved while checking the generic
+-- template.  A concrete default copy has no caller-supplied trait vtable, so
+-- bind those calls to the concrete procedure selected for this implementation.
+-- This is call specialisation, not another inference/typechecking pass.
+specialiseDefaultAbstractCalls :: Compiler ()
+specialiseDefaultAbstractCalls = do
+    thisMod <- getModuleSpec
+    procs <- getModuleImplementationField modProcs
+    procs' <- traverse
+        (\defs -> zipWithM (specialiseDef thisMod) [0..] defs) procs
+    updateImplementation $ \imp -> imp { modProcs = procs' }
+  where
+    specialiseDef thisMod procID def = case procVariant def of
+      InstantiatedDefaultProc ispec _ -> do
+        let ProcDefSrc body = procImpln def
+        body' <- mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+        return def { procImpln = ProcDefSrc body' }
+      _ -> return def
+
+    specialiseStmt thisMod ispec
+            (ProcCall fun@(First targetMod name (Just targetID)) det res args) = do
+        target <- abstractSourceDef <$> getProcDef
+            (ProcSpec targetMod name targetID generalVersion)
+        if isNothing (procAbstract target)
+            then return $ ProcCall fun det res args
+            else do
+                wantedProto <- traitImplProcProto ispec target
+                candidates <- getModuleImplementationField
+                    (Map.findWithDefault [] name . modProcs)
+                let wanted = target { procProto = wantedProto,
+                                      procAbstract = Nothing }
+                    indexed = zip [0..] candidates
+                    relevant = [(pid, candidate) | (pid, candidate) <- indexed,
+                        isNothing (procAbstract candidate),
+                        matchProcSignatures wanted candidate]
+                    explicit = List.filter (not . isGenerated . snd) relevant
+                    selected = case explicit of
+                        one@(_:_) -> one
+                        [] -> relevant
+                return $ case selected of
+                    [(pid, _)] -> ProcCall (First thisMod name (Just pid)) det res args
+                    _ -> ProcCall fun det res args
+    specialiseStmt thisMod ispec (ProcCall (Higher fn) det res args) =
+        return $ ProcCall (Higher fn) det res args
+    specialiseStmt thisMod ispec (Cond test yes no afterTest afterAll resources) =
+        Cond <$> mapPlacedM (specialiseStmt thisMod ispec) test
+             <*> mapM (mapPlacedM $ specialiseStmt thisMod ispec) yes
+             <*> mapM (mapPlacedM $ specialiseStmt thisMod ispec) no
+             <*> pure afterTest <*> pure afterAll <*> pure resources
+    specialiseStmt thisMod ispec (UseResources resources dict body) =
+        UseResources resources dict
+            <$> mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+    specialiseStmt thisMod ispec (Case exp cases fallback) = do
+        cases' <- forM cases $ \(match, body) ->
+            fmap (\body' -> (match, body'))
+                $ mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+        fallback' <- mapM (mapM $ mapPlacedM $ specialiseStmt thisMod ispec) fallback
+        return $ Case exp cases' fallback'
+    specialiseStmt thisMod ispec (And body) =
+        And <$> mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+    specialiseStmt thisMod ispec (Or body dict resources) =
+        Or <$> mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+           <*> pure dict <*> pure resources
+    specialiseStmt thisMod ispec (Not stmt) =
+        Not <$> mapPlacedM (specialiseStmt thisMod ispec) stmt
+    specialiseStmt thisMod ispec (Loop body dict resources) =
+        Loop <$> mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+             <*> pure dict <*> pure resources
+    specialiseStmt thisMod ispec (For generators body) =
+        For generators <$> mapM (mapPlacedM $ specialiseStmt thisMod ispec) body
+    specialiseStmt _ _ stmt = return stmt
+
+    isGenerated def = case procVariant def of
+        InstantiatedDefaultProc{} -> True
+        _ -> False
+
+    mapPlacedM fn placed = do
+        value <- fn $ content placed
+        return $ value `maybePlace` place placed
+
+
+-- |Derive the substitution that turns a generic default prototype into the
+-- prototype specialised for one trait implementation.
+defaultTypeBindings :: ProcProto -> ProcProto -> Map TypeVarName TypeSpec
+defaultTypeBindings generic specialised = List.foldl' Map.union Map.empty
+    $ zipWith bindParam
+        (content <$> procProtoParams generic)
+        (content <$> procProtoParams specialised)
+  where
+    bindParam left right = bindType (paramType left) (paramType right)
+    bindType TypeVariable{typeVariableName=name} actual = Map.singleton name actual
+    bindType TypeSpec{typeParams=left} TypeSpec{typeParams=right} =
+        List.foldl' Map.union Map.empty $ zipWith bindType left right
+    bindType HigherOrderType{higherTypeParams=left}
+             HigherOrderType{higherTypeParams=right} =
+        List.foldl' Map.union Map.empty
+            $ zipWith (bindType `on` typeFlowType) left right
+    bindType _ _ = Map.empty
+
+
+-- |Apply implementation-type substitution to a checked default template.
+-- Calls have already been resolved in trait scope; only their typed values and
+-- bookkeeping dictionaries need specialising here.
+specialiseDefaultBody :: Map TypeVarName TypeSpec -> [Placed Stmt]
+                      -> [Placed Stmt]
+specialiseDefaultBody = mapBodyTypes . substituteTypeVars
 
 
 -- |Resolve and validate the prerequisite list once imports are available.

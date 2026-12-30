@@ -62,6 +62,7 @@ instance Binary ProcBody
 instance Binary PrimFork
 instance Binary ProcVariant
 instance Binary SuperprocSpec
+instance Binary AbstractProcInfo
 instance Binary ProcDef
 instance Binary ProcProto
 instance Binary Param

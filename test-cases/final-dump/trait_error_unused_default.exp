@@ -1,0 +1,2 @@
+Error detected during type checking trait defaults in module(s) trait_error_unused_default
+final-dump/trait_error_unused_default.wybe:5:1: Type of ?#result incompatible with "not an int"

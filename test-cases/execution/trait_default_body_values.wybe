@@ -1,0 +1,51 @@
+# Verify the code of trait default bodies survives instantiation:  computations,
+# constants, and control flow need temp variables that must not be reused.
+
+type shape trait {
+    abstract size(x:_):int
+
+    # Arithmetic in each branch of a conditional expression, on an abstract call
+    abstract grown(x:_, y:int):int default =
+        if { y > 0 :: size(x) + y | else :: size(x) - y }
+
+    # String constants of each length handled differently by the type checker
+    abstract label(x:_) use !io default {
+        !println("")
+        !println("s")
+        !println("shape")
+    }
+
+    # A test
+    abstract {test} large(x:_, y:int) default {
+        size(x) > y
+    }
+
+    # Loops and anonymous procedures
+    abstract total(x:_, n:int, ?sum:int) use !io default {
+        ?sum = 0
+        for ?i in 0..n {
+            !println(i * size(x))
+            ?sum = sum + i
+        }
+        ?double = { ?@2 = @1 * 2 }
+        double(sum, ?sum)
+    }
+}
+
+impl int <: shape
+def size(x:int):int = x + 1
+
+def {noinline} use_generic(x:T<:shape) use !io {
+    !println(grown(x, 10))
+    !label(x)
+}
+
+!println(grown(1, 40))
+!println(grown(1, -40))
+!label(1)
+if { large(1, 1) :: !println("large")
+   | else :: !println("small")
+}
+!total(1, 3, ?sum)
+!println(sum)
+!use_generic(2)

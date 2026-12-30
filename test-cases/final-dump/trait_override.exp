@@ -8,9 +8,7 @@ AFTER EVERYTHING:
   public submods  : 
   public resources: 
   public procs    : trait_import_support.override_named.describe<0>
-                    trait_import_support.override_named.describe<1>
   constants       : 0:: CStringInfo {cstringChars = "unnamed"}
-                    1:: StructInfo {structSize = 16, structData = [IntStructMember 7 8,PointerStructMember c"unnamed"]}
   imports         : use wybe
   resources       : 
   procs           : 
@@ -21,12 +19,6 @@ describe(x##0:Type0<:trait_import_support.override_named <{}; {}; {0}>, ?#result
   AliasPairs: []
   InterestingCallProperties: []
     ~#vtable##0:opaque@0(~x##0:Type0<:trait_import_support.override_named, ?#result##0:wybe.string, ~#vtable##0:opaque) #0
-proc describe > public {inline} (0 calls)
-1: trait_import_support.override_named.describe<1>
-describe([x##0:Type0<:trait_import_support.override_named <{}; {}; {0}>], ?#result##0:wybe.string, [#vtable##0:opaque])<{}; {}; {}>:
-  AliasPairs: []
-  InterestingCallProperties: []
-    foreign llvm move("unnamed":wybe.string, ?#result##0:wybe.string) @override_named:nn:nn
 
   LLVM code       :
 
@@ -36,8 +28,6 @@ describe([x##0:Type0<:trait_import_support.override_named <{}; {}; {0}>], ?#resu
 source_filename = "!ROOT!/final-dump/trait_import_support/override_named.wybe"
 target triple   = ????
 
-@"trait_import_support.override_named#constant#0" = private unnamed_addr constant [ ?? x i8 ] c"unnamed\00", align 8
-@"trait_import_support.override_named#constant#1" = private unnamed_addr constant {i64, ptr} { i64 7, ptr @"trait_import_support.override_named#constant#0" }, align 8
 
 declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
@@ -46,11 +36,6 @@ define external fastcc i64 @"trait_import_support#.override_named#.describe<0>"(
   %"tmp#1##0" = load ptr, ptr %"tmp#0##0"
   %"tmp#2##0" = tail call fastcc i64 %"tmp#1##0"(i64 %"x##0", ptr %"#vtable##0")
   ret i64 %"tmp#2##0"
-}
-
-define external fastcc i64 @"trait_import_support#.override_named#.describe<1>"() {
-  %"tmp#5##0" = ptrtoint ptr @"trait_import_support.override_named#constant#1" to i64
-  ret i64 %"tmp#5##0"
 }
 
 --------------------------------------------------

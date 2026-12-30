@@ -1,0 +1,22 @@
+# A trait whose defaults are copied into modules that import it, which is after
+# this module has been fully compiled.
+
+trait
+
+abstract size(x:_):int
+abstract {test} is_big(x:_)
+
+# These mention the string type, in a signature and in a body, which a module
+# implementing this trait might not import.
+abstract render(x:_):string default = fmt(size(x))
+abstract digits(x:_):int default = result where {
+    ?s:string = fmt(size(x))
+    ?result:int = length(s)
+}
+
+# A foreign test, a source test, and a test that calls other abstract tests.
+# These need the Boolean type, though neither this trait nor its implementation
+# mentions it.
+abstract {test} identical(x:_, y:_) default {foreign llvm {test} icmp_eq(x, y)}
+abstract {test} same_size(x:_, y:_) default { size(x) = size(y) }
+abstract {test} similar(x:_, y:_) default { identical(x, y) | same_size(x, y) }

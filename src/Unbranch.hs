@@ -125,11 +125,15 @@ unbranchProc' proc = do
     let proc' = proc { procProto = proto'
                      , procDetism = selectDetism detism Det detism
                      , procImpln = ProcDefSrc body'
-                     , procTmpCount = tmpCtr'}
+                     , procTmpCount = tmpCtr'
+                     , procAbstract = recordSourceSig <$> procAbstract proc}
     logMsg Unbranch $ "** Unbranched defn:" ++ showProcDef 0 proc' ++ "\n"
     logMsg Unbranch "================================================\n"
     mapM_ addProcDef newProcs
     return proc'
+  where
+    recordSourceSig info = info {
+        absProcSourceSig = Just (procProto proc, procDetism proc) }
 
 
 -- |Eliminate loops and ensure that Conds only appear as the final
