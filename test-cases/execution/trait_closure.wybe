@@ -1,0 +1,100 @@
+# Verify closures, whether anonymous procs or named ones, can use the trait
+# bounds of type variables.  They hold the vtables along with free variables.
+
+use trait_import_support.renderable, trait_import_support.closures
+
+type loud trait <: renderable {
+    abstract volume(x:_):int
+}
+
+impl int <: {renderable, loud}
+def render(x:int):string = "int"
+def volume(x:int):int = x
+
+type box {
+    pub box(n:int)
+}
+
+impl box <: {renderable, loud}
+def render(x:box):string = "box"
+def volume(x:box):int = x^n
+
+type wrap(T) {
+    pub wrap(value:T)
+}
+
+impl wrap(T<:renderable) <: renderable
+def render(x:wrap(T<:renderable)):string =
+    "wrapped " ,, renderable.render(x^value)
+
+def {noinline} apply(f:(T,?string), x:T):string = r where { f(x, ?r) }
+
+# The type of an anonymous proc's parameter is the enclosing proc's
+def {noinline} named_var(s:S<:renderable):string = r where {
+    ?f = { ?@2:string = render(@1:S) }
+    f(s, ?r)
+}
+def {noinline} trait_type(s:renderable):string = r where {
+    ?f = { ?@2:string = render(@1:renderable) }
+    f(s, ?r)
+}
+def {noinline} passed(s:S<:renderable):string = apply({ ?@2:string = render(@1:S) }, s)
+
+# Free variables, of two types, and in nested closures
+def {noinline} free_vars(a:A<:renderable, b:B<:renderable):string = r where {
+    ?f = {
+        ?g = { ?@1:string = render(b) ,, " " ,, render(a) }
+        g(?@1:string)
+    }
+    f(?r)
+}
+
+# The vtable of a prerequisite is found in that of the bound
+def {noinline} prerequisite(s:S<:loud):string = apply({ ?@2:string = render(@1:S) }, s)
+
+# Procs with bounded type variables, and trait methods, as higher order values
+def {noinline} labelled(n:int, a:A<:loud, b:B<:renderable):string =
+    render(a) ,, " " ,, render(b) ,, " " ,, fmt(n + volume(a))
+def {noinline} method(s:S<:renderable):string = apply(renderable.render, s)
+def {noinline} partial(a:A<:loud, b:B<:renderable):string = apply(labelled(3, a), b)
+
+# A closure called in a loop, containing a loop
+def {noinline} repeat(f:{resource}(), n:int) use !io {
+    for ?i in 0..n { !f() }
+}
+def {noinline} looped(xs:list(A<:renderable), n:int) use !io {
+    !repeat({resource}{ for ?x in xs { !print(render(x)); !print(",") } }, n)
+    !nl
+}
+
+# A test
+def {noinline} test(f:{test}(T), x:T):string = if { f(x) :: "loud" | else :: "quiet" }
+def {noinline} louder(s:S<:loud, n:int):string = test({test}{ volume(@1:S) > n }, s)
+
+# A closure holding a vtable built at run time outlives the call that built it
+def {noinline} wrapped_renderer(s:S<:renderable):(?string) = renderer(wrap(s))
+def {noinline} use_stack(n:int):int = if { n = 0 :: 0 | else :: 1 + use_stack(n - 1) * 2 }
+def {noinline} escaped(b:box) use !io {
+    ?f = wrapped_renderer(b)
+    ?g = wrapped_renderer(3)
+    !println(use_stack(50))
+    f(?r)
+    g(?s)
+    !println(r)
+    !println(s)
+}
+
+!println(named_var(box(1)))
+!println(trait_type(box(1)))
+!println(passed(box(1)))
+!println(passed(1))
+!println(free_vars(1, box(1)))
+!println(prerequisite(box(1)))
+!println(method(box(1)))
+!println(partial(box(4), 1))
+!println(apply(labelled(3, 5), box(1)))
+!looped([box(1), box(2)], 2)
+!println(louder(box(5), 3))
+!println(louder(1, 3))
+!println(inlined(box(1)))
+!escaped(box(1))

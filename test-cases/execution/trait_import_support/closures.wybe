@@ -1,0 +1,14 @@
+# Procs with closures that use the trait bounds of their type variables, to be
+# used, and inlined, by another module.
+
+use trait_import_support.renderable
+
+# Returns a closure, which uses the vtable after this call has returned
+pub def renderer(s:S<:renderable):(?string) = f where {
+    ?f = { ?@1:string = render(s) }
+}
+
+pub def {inline} inlined(s:S<:renderable):string = r where {
+    ?f = { ?@2:string = render(@1:S) }
+    f(s, ?r)
+}

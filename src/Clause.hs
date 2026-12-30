@@ -61,12 +61,17 @@ data ClauseCompState = ClauseCompState {
         nextCallSiteID :: CallSiteID,  -- ^The next callSiteID to use
         vTableParamDict :: Map TypeVarBound PrimParam,
                                        -- ^compiled vtable params
+        closureTarget  :: Maybe (ProcSpec, [PrimParam]),
+                                       -- ^for a closure, the proc it calls and
+                                       -- the vtable params to pass to it
+        argPrims       :: [Prim],      -- ^prims needed before the current stmt
+                                       -- to compute its arguments
         clauseImpurity :: Impurity    -- ^Impurity of the enclosing proc
         }
 
 
 initClauseComp :: Impurity -> ClauseCompState
-initClauseComp = ClauseCompState Map.empty Map.empty 0 Map.empty
+initClauseComp = ClauseCompState Map.empty Map.empty 0 Map.empty Nothing []
 
 
 -- |Get the next versioned name of the specified variable
@@ -162,10 +167,17 @@ compileProc proc procID =
         let procName = procProtoName proto
         let params = content <$> procProtoParams proto
         let boundedTypeParams = procBoundedTypeParams proc
-        let vTableParams = vtableParamsFor 0 boundedTypeParams
+        let closureOf = case procVariant proc of
+                ClosureProc target _ -> Just target
+                _                    -> Nothing
+        -- A closure's vtables are held in its environment
+        let vTableParams = (if isJust closureOf
+                then List.map (\p -> p {primParamFlowType=Free}) else id)
+                $ vtableParamsFor 0 boundedTypeParams
         let vTableParamDict = Map.fromList (zip boundedTypeParams vTableParams)
         modify (\st -> st {nextCallSiteID=procCallSiteCount proc
-                          ,vTableParamDict=vTableParamDict})
+                          ,vTableParamDict=vTableParamDict
+                          ,closureTarget=flip (,) vTableParams <$> closureOf})
         logClause $ "--------------\nCompiling proc " ++ show proto
         mapM_ (nextVar . paramName) $ List.filter (flowsIn . paramFlow) params
         finishStmt
@@ -180,8 +192,20 @@ compileProc proc procID =
         logClause $ "  startVars  : " ++ show startVars
         logClause $ "  endVars    : " ++ show endVars
         logClause $ "  params     : " ++ show params
-        let idxs = scanl (\i f -> i + if flowsIn f && flowsOut f then 2 else 1) 0 $ paramFlow <$> params
-            params' = concat (zipWith (compileParam gFlows startVars endVars procName) idxs params) ++ vTableParams
+        let (freeParams, realParams) = if isJust closureOf
+                then List.span ((== Free) . paramFlowType) params
+                else ([], params)
+            compileParams start ps = concat $ zipWith
+                (compileParam gFlows startVars endVars procName)
+                (scanl (\i f -> i + if flowsIn f && flowsOut f then 2 else 1) start
+                    $ paramFlow <$> ps)
+                ps
+            freeParams' = compileParams 0 freeParams
+            params' = if isJust closureOf
+                then freeParams' ++ vTableParams
+                    ++ compileParams (length freeParams' + length vTableParams)
+                        realParams
+                else compileParams 0 realParams ++ vTableParams
             gFlows  = makeGlobalFlows (zip [0..] params') $ procProtoResources proto
         let proto' = PrimProto (procProtoName proto) params' gFlows
         logClause $ "  comparams  : " ++ show params'
@@ -298,7 +322,9 @@ compileCond front pos expr thn els params detism = do
 compileSimpleStmt :: Placed Stmt -> ClauseComp [Placed Prim]
 compileSimpleStmt stmt = do
     logClause $ "Compiling " ++ showStmt 4 (content stmt)
-    stmt' <- compileSimpleStmt' (content stmt)
+    compiled <- compileSimpleStmt' (content stmt)
+    stmt' <- gets $ (++ compiled) . argPrims
+    modify $ \st -> st { argPrims = [] }
     finishStmt
     logClause $ "Compiled to " ++ show stmt'
     return $ (`maybePlace` place stmt) <$> stmt'
@@ -319,7 +345,11 @@ compileSimpleStmt' call@(ProcCall func _ _ args) = do
             let params = procProtoParams $ procProto procDef
             let boundedTypeParams = procBoundedTypeParams procDef
             let typeVarMap = getTypeVarMap params args
-            vTables <- mapM (compileVTableArg typeVarMap) boundedTypeParams
+            target <- gets closureTarget
+            vTables <- case target of
+                Just (spec, vtableParams) | spec == pSpec ->
+                    return $ (,) [] . primParamToArg <$> vtableParams
+                _ -> mapM (compileVTableArg typeVarMap) boundedTypeParams
             let (vTablePrims, vTableArgs) =
                     (concatMap fst vTables, snd <$> vTables)
             logClause $ "vTableArgs for " ++ name ++ ": " ++ show vTableArgs
@@ -385,10 +415,14 @@ getTypeVarMap' HigherOrderType{higherTypeParams=formals}
 getTypeVarMap' _ _ = Map.empty
 
 
+-- |Compile the vtable for a bound on a type variable of a called proc, given the
+-- types its type variables are bound to.  One that isn't in the call's params is
+-- a type variable of the enclosing proc, used in the body of an anonymous proc.
 compileVTableArg :: Map TypeVarName TypeSpec -> TypeVarBound
                  -> ClauseComp ([Prim], PrimArg)
 compileVTableArg typeVarMap (paramVarName,paramVarBound) = do
-    let argType = trustFromJust "compileVTableArg" $ Map.lookup paramVarName typeVarMap
+    let argType = Map.findWithDefault (TypeVariable paramVarName Set.empty)
+                    paramVarName typeVarMap
     compileRequirementVTable $ TraitImplSpec paramVarBound argType
 
 
@@ -488,7 +522,7 @@ embedVTablePointer host offsetSlots = do
 
 -- |Compile the vtable for a trait requirement by resolving it to a trait
 -- implementation. Ordinary impls use their global table directly; partial
--- impls construct a complete call-local table from their global method
+-- impls construct a complete table at run time from their global method
 -- template and the vtables of their constraints.
 compileImplVTableArg :: TraitImplSpec -> ClauseComp ([Prim], PrimArg)
 compileImplVTableArg requested = do
@@ -754,7 +788,8 @@ compileArg' typ (Closure ms es) _ = do
     as <- concat <$> mapM (placedApply compileArg) es
     unless (sameLength es as)
            $ shouldnt "compileArg' Closure with in/out args"
-    return [ArgClosure ms as typ]
+    vTables <- compileClosureVTables ms (content <$> es) typ
+    return [ArgClosure ms (as ++ vTables) typ]
 compileArg' typ FailExpr _ = return [ArgInt 0 typ]
 compileArg' typ var@(Var name flow flowType) pos = do
     inArg <- if flowsIn flow
@@ -773,6 +808,28 @@ compileArg' ty exp@Typed{} pos =
                 ++ show exp ++ " with type " ++ show ty
 compileArg' typ arg _ =
     shouldnt $ "Normalisation left complex argument: " ++ show arg
+
+-- |Compile the vtables a closure holds, given its free variables and its type.
+-- The closure's own params don't have their declared types, so work out what its
+-- type variables are bound to from the params of the proc it calls.
+compileClosureVTables :: ProcSpec -> [Exp] -> TypeSpec -> ClauseComp [PrimArg]
+compileClosureVTables pspec free typ = do
+    def <- lift $ getProcDef pspec
+    case (procVariant def, procBoundedTypeParams def) of
+        (ClosureProc target _, bounds@(_:_)) -> do
+            params <- lift $ procProtoParams . procProto <$> getProcDef target
+            let actuals = (fromMaybe AnyType . maybeExpType <$> free)
+                    ++ case typ of
+                        HigherOrderType{higherTypeParams=flows} ->
+                            typeFlowType <$> flows
+                        _ -> []
+                typeVarMap = List.foldl' Map.union Map.empty
+                    $ zipWith getTypeVarMap' (paramType . content <$> params) actuals
+            (prims, args) <- unzip <$> mapM (compileVTableArg typeVarMap) bounds
+            modify $ \st -> st { argPrims = argPrims st ++ concat prims }
+            return args
+        _ -> return []
+
 
 compileHigherFunc :: Placed Exp -> ClauseComp PrimArg
 compileHigherFunc exp = do

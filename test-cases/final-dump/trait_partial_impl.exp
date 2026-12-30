@@ -103,6 +103,7 @@ target triple   = ????
 
 declare external ccc void @print_int(i64)
 declare external ccc void @putchar(i8)
+declare external ccc ptr @wybe_malloc(i32)
 declare external ccc void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
 define external fastcc void @"trait_partial_impl#.<0>"() {
@@ -119,11 +120,11 @@ define external fastcc void @"trait_partial_impl#.<0>"() {
 }
 
 define external fastcc i64 @"trait_partial_impl#.generic_key_hash<0>"(i64 %"x##0", i64 %"key##0", ptr %"#vtable##0") {
-  %"#vtableruntime##0" = alloca i8, i64 16, align 8
+  %"#vtableruntime##0" = call ccc ptr @wybe_malloc(i32 16)
   call ccc void @llvm.memcpy.p0.p0.i64(ptr %"#vtableruntime##0", ptr @"trait_partial_impl##vtable#1", i64 8, i1 0)
   %"tmp#1##0" = getelementptr inbounds ptr, ptr %"#vtableruntime##0", i64 1
   store ptr %"#vtable##0", ptr %"tmp#1##0"
-  %"tmp#2##0" = call fastcc i64 @"trait_partial_impl#.mapping#.key_hash<0>"(i64 %"x##0", i64 %"key##0", ptr %"#vtableruntime##0")
+  %"tmp#2##0" = tail call fastcc i64 @"trait_partial_impl#.mapping#.key_hash<0>"(i64 %"x##0", i64 %"key##0", ptr %"#vtableruntime##0")
   ret i64 %"tmp#2##0"
 }
 
